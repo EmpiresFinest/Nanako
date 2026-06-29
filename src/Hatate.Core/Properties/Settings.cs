@@ -1,0 +1,192 @@
+using System;
+using System.IO;
+using Newtonsoft.Json;
+
+namespace Hatate.Properties
+{
+	/// <summary>
+	/// Hand-written replacement for the original WPF app's generated
+	/// <c>Settings.Designer.cs</c> (an <c>ApplicationSettingsBase</c> using
+	/// user-scoped app.config). Preserves the exact property names, types and
+	/// defaults so the ported domain code can keep using
+	/// <c>Settings.Default.X</c> / <c>Settings.Default.Save()</c> unchanged, but
+	/// persists to a single JSON file under the config directory instead.
+	///
+	/// The config directory defaults to the <c>HATATE_CONFIG_DIR</c> environment
+	/// variable (e.g. <c>/config</c> in the container) or a "config" folder next
+	/// to the app. The host should set <see cref="ConfigDirectory"/> at startup
+	/// before anything first touches <see cref="Default"/>.
+	/// </summary>
+	public sealed class Settings
+	{
+		private static Settings defaultInstance;
+		private static readonly object loadLock = new object();
+
+		[JsonIgnore]
+		public static string ConfigDirectory { get; set; } =
+			Environment.GetEnvironmentVariable("HATATE_CONFIG_DIR")
+			?? Path.Combine(AppContext.BaseDirectory, "config");
+
+		[JsonIgnore]
+		public static string FilePath
+		{
+			get { return Path.Combine(ConfigDirectory, "settings.json"); }
+		}
+
+		public static Settings Default
+		{
+			get
+			{
+				if (defaultInstance == null) {
+					lock (loadLock) {
+						if (defaultInstance == null) {
+							defaultInstance = Load();
+						}
+					}
+				}
+
+				return defaultInstance;
+			}
+		}
+
+		/// <summary>
+		/// Persist the current settings to <see cref="FilePath"/> as JSON.
+		/// </summary>
+		public void Save()
+		{
+			Directory.CreateDirectory(ConfigDirectory);
+			string json = JsonConvert.SerializeObject(this, Formatting.Indented);
+			File.WriteAllText(FilePath, json);
+		}
+
+		private static Settings Load()
+		{
+			try {
+				if (File.Exists(FilePath)) {
+					string json = File.ReadAllText(FilePath);
+					Settings loaded = JsonConvert.DeserializeObject<Settings>(json);
+
+					if (loaded != null) {
+						return loaded;
+					}
+				}
+			} catch {
+				// Corrupt or unreadable settings file: fall back to defaults.
+			}
+
+			return new Settings();
+		}
+
+		/*
+		============================================
+		Settings (names/types/defaults mirror the original Settings.Designer.cs)
+		============================================
+		*/
+
+		#region Search / matching
+
+		public byte Similarity { get; set; } = 80;
+		public int TagsCount { get; set; } = 0;
+		public IqdbApi.Enums.MatchType MatchType { get; set; } = IqdbApi.Enums.MatchType.Additional;
+		public bool CheckMatchType { get; set; } = true;
+		public int Delay { get; set; } = 60;
+		public bool Randomize { get; set; } = false;
+		public byte SearchEngine { get; set; } = 0;
+		public byte SimilarityThreshold { get; set; } = 15;
+		public byte RetryMethod { get; set; } = 0;
+		public bool ParseTags { get; set; } = true;
+		public bool ResizeImage { get; set; } = true;
+		public int ThumbWidth { get; set; } = 300;
+		public string SauceNaoApiKey { get; set; } = "";
+
+		#endregion
+
+		#region Source orderings (sign encodes enabled/disabled, magnitude the ordering)
+
+		public sbyte Source_Danbooru { get; set; } = 1;
+		public sbyte Source_Konachan { get; set; } = 3;
+		public sbyte Source_Yandere { get; set; } = 4;
+		public sbyte Source_Gelbooru { get; set; } = 2;
+		public sbyte Source_SankakuChannel { get; set; } = 10;
+		public sbyte Source_Eshuushuu { get; set; } = 6;
+		public sbyte Source_TheAnimeGallery { get; set; } = 9;
+		public sbyte Source_Zerochan { get; set; } = 5;
+		public sbyte Source_AnimePictures { get; set; } = 8;
+		public sbyte Source_Pixiv { get; set; } = 7;
+		public sbyte Source_Twitter { get; set; } = -14;
+		public sbyte Source_Other { get; set; } = -17;
+		public sbyte Source_Seiga { get; set; } = 11;
+		public sbyte Source_DeviantArt { get; set; } = 12;
+		public sbyte Source_ArtStation { get; set; } = -15;
+		public sbyte Source_Pawoo { get; set; } = -13;
+		public sbyte Source_MangaDex { get; set; } = -16;
+		public string Sources { get; set; } = "";
+
+		#endregion
+
+		#region Tagging behaviour
+
+		public bool AddRating { get; set; } = true;
+		public bool AutoSend { get; set; } = false;
+		public bool AskTags { get; set; } = false;
+		public bool AddTaggedTag { get; set; } = false;
+		public bool AddNotfoundTag { get; set; } = false;
+		public string TaggedTag { get; set; } = "hatate:tagged";
+		public string NotfoundTag { get; set; } = "hatate:not found";
+		public bool AddFoundTag { get; set; } = false;
+		public string FoundTag { get; set; } = "hatate:found";
+		public bool UseWhitelist { get; set; } = false;
+		public bool LogMatchedUrls { get; set; } = false;
+		public byte SearchedParenthesisValue { get; set; } = 1;
+		public string TagNamespaces { get; set; } = "";
+		public string ZerochanTagNamespaces { get; set; } = "";
+
+		public bool TagSource_User { get; set; } = true;
+		public bool TagSource_Booru { get; set; } = true;
+		public bool TagSource_SearchEngine { get; set; } = false;
+		public bool TagSource_Hatate { get; set; } = true;
+
+		#endregion
+
+		#region Hydrus
+
+		public string HydrusApiPort { get; set; } = "";
+		public string HydrusApiAccessKey { get; set; } = "";
+		public string HydrusApiHost { get; set; } = "http://127.0.0.1:45869";
+		public string HydrusTagService { get; set; } = "";
+		public string HydrusTagServiceKey { get; set; } = "";
+		public bool DeleteImported { get; set; } = false;
+		public bool AssociateUrl { get; set; } = false;
+		public bool SendUrlWithTags { get; set; } = true;
+		public bool RemoveResultAfter { get; set; } = true;
+		public bool AddImagesToHydrusPage { get; set; } = false;
+		public string HydrusPageName { get; set; } = "files";
+		public bool FocusHydrusPage { get; set; } = true;
+		public byte Hydrus_AutoSendBehaviour { get; set; } = 0;
+
+		public bool HydrusQuery_InboxOnly { get; set; } = false;
+		public bool HydrusQuery_ArchiveOnly { get; set; } = false;
+		public bool HydrusQuery_WarnBeforeImport { get; set; } = true;
+		public uint HydrusQuery_Limit { get; set; } = 0;
+		public string HydrusQuery_Tags { get; set; } = "";
+		public string HydrusQuery_TagServiceKey { get; set; } = "";
+		public string HydrusQuery_FileServiceKey { get; set; } = "";
+
+		#endregion
+
+		#region Better-image rules
+
+		public byte BetterImageRules_PreferedFileFormat { get; set; } = 1;
+		public byte BetterImageRules_WidthComparisonOperator { get; set; } = 2;
+		public byte BetterImageRules_HeightComparisonOperator { get; set; } = 2;
+		public byte BetterImageRules_SizeComparisonOperator { get; set; } = 2;
+
+		#endregion
+
+		#region Misc / app
+
+		public bool StartupReleaseCheck { get; set; } = true;
+
+		#endregion
+	}
+}
