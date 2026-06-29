@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Throwaway integration smoke-test for the .NET 8 domain layer. Not part of
+    HatateWeb.sln; run directly with `dotnet run project`. It queries the live
+    Hydrus instance READ-ONLY (no tags/URLs are ever written back) to prove the
+    ported query, search and comparison pipeline works end to end.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AssemblyName>Hatate.Proof</AssemblyName>
+    <RootNamespace>Hatate.Proof</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Hatate.Core\Hatate.Core.csproj" />
+  </ItemGroup>
+
+</Project>
