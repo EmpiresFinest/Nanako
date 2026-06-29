@@ -7,6 +7,10 @@
          original code predates nullable reference types. Can be tightened later. -->
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
+    <!-- SYSLIB0014: WebClient is obsolete. The Danbooru/e621/Pixiv parsers still use
+         it for their synchronous API calls (faithful port); revisit when modernizing
+         the parsers to HttpClient. -->
+    <NoWarn>$(NoWarn);SYSLIB0014</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
