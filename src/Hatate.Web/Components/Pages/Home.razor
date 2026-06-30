@@ -1,7 +1,203 @@
-﻿@page "/"
+@page "/"
+@inject SearchSession Session
+@implements IDisposable
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Hatate</PageTitle>
 
-<h1>Hello, world!</h1>
+<h1>Hatate</h1>
+<p class="text-secondary">Query Hydrus, look up matches on IQDB / SauceNAO, and review them. (Read-only — nothing is sent back to Hydrus yet.)</p>
 
-Welcome to your new app.
+<div class="card mb-3">
+    <div class="card-body d-flex align-items-center justify-content-between flex-wrap gap-2">
+        <div>
+            <strong>Hydrus:</strong>
+            <span class="text-secondary">@Session.HydrusHost</span>
+            @if (Session.HydrusReachable == true)
+            {
+                <span class="badge bg-success ms-2">Connected</span>
+            }
+            else if (Session.HydrusReachable == false)
+            {
+                <span class="badge bg-danger ms-2">Unreachable</span>
+            }
+            else
+            {
+                <span class="badge bg-secondary ms-2">Unknown</span>
+            }
+        </div>
+        <button class="btn btn-outline-secondary btn-sm" @onclick="CheckConnection" disabled="@Busy">Check connection</button>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-body">
+        <h5 class="card-title">Query</h5>
+        <div class="row g-2 align-items-end">
+            <div class="col-md-6">
+                <label class="form-label">Tags (one per line)</label>
+                <textarea class="form-control" rows="3" @bind="tagsText" disabled="@Busy"></textarea>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Limit (0 = all)</label>
+                <input type="number" min="0" class="form-control" @bind="limit" disabled="@Busy" />
+                <div class="form-check mt-2">
+                    <input class="form-check-input" type="checkbox" id="inbox" @bind="inboxOnly" disabled="@Busy" />
+                    <label class="form-check-label" for="inbox">Inbox only</label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="archive" @bind="archiveOnly" disabled="@Busy" />
+                    <label class="form-check-label" for="archive">Archive only</label>
+                </div>
+            </div>
+            <div class="col-md-3 d-grid gap-2">
+                <button class="btn btn-primary" @onclick="RunQuery" disabled="@Busy">Query Hydrus</button>
+                @if (!Session.IsSearching)
+                {
+                    <button class="btn btn-success" @onclick="StartSearch" disabled="@(Busy || Session.Results.Count == 0)">Start search</button>
+                }
+                else
+                {
+                    <button class="btn btn-warning" @onclick="() => Session.StopSearch()">Stop</button>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="d-flex align-items-center justify-content-between mb-2">
+    <div>
+        <span class="text-secondary">Status:</span> <strong>@Session.Status</strong>
+    </div>
+    <div>
+        <span class="badge bg-success">@Session.Found found</span>
+        <span class="badge bg-secondary">@Session.NotFound not found</span>
+        <span class="badge bg-info text-dark">@Session.Results.Count loaded</span>
+    </div>
+</div>
+
+@if (Session.Results.Count > 0)
+{
+    <div class="table-responsive">
+        <table class="table table-sm align-middle">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Local image</th>
+                    <th>Status</th>
+                    <th>Match</th>
+                    <th>Tags</th>
+                    <th>Plan</th>
+                </tr>
+            </thead>
+            <tbody>
+                @{ int i = 0; }
+                @foreach (var r in Session.Results)
+                {
+                    i++;
+                    <tr>
+                        <td>@i</td>
+                        <td>
+                            <div>@(r.Local?.Width)x@(r.Local?.Height)</div>
+                            <small class="text-secondary">@r.Local?.Format</small>
+                        </td>
+                        <td>@StatusBadge(r)</td>
+                        <td>
+                            @if (r.HasMatch && r.Match is not null)
+                            {
+                                <div>@r.Source <span class="text-secondary">@r.Match.Similarity%</span></div>
+                                <small><a href="@r.Url" target="_blank" rel="noopener">@r.Url</a></small>
+                                @if (r.Unavailable)
+                                {
+                                    <span class="badge bg-warning text-dark ms-1">unavailable</span>
+                                }
+                            }
+                            else
+                            {
+                                <span class="text-secondary">—</span>
+                            }
+                        </td>
+                        <td>
+                            @{ var tagCount = r.HasMatch ? r.NonHiddenTags.Count() : 0; }
+                            @if (tagCount > 0)
+                            {
+                                <span class="badge bg-light text-dark">@tagCount tags</span>
+                            }
+                            else
+                            {
+                                <span class="text-secondary">—</span>
+                            }
+                        </td>
+                        <td>@PlanText(r)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private string tagsText = "hatate:processing";
+    private uint limit = 0;
+    private bool inboxOnly = false;
+    private bool archiveOnly = false;
+
+    private bool Busy => Session.IsQuerying || Session.IsSearching;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.Changed += OnSessionChanged;
+        await Session.CheckHydrusAsync();
+    }
+
+    private async void OnSessionChanged()
+    {
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task CheckConnection() => await Session.CheckHydrusAsync();
+
+    private async Task RunQuery()
+    {
+        var tags = tagsText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        await Session.QueryAsync(tags, inboxOnly, archiveOnly, limit);
+    }
+
+    private async Task StartSearch() => await Session.StartSearchAsync();
+
+    private static MarkupString StatusBadge(Result r)
+    {
+        if (!r.Searched)
+        {
+            return new MarkupString("<span class=\"badge bg-secondary\">queued</span>");
+        }
+        if (r.HasWarnings)
+        {
+            return new MarkupString("<span class=\"badge bg-warning text-dark\">warning</span>");
+        }
+        if (r.Found)
+        {
+            return new MarkupString("<span class=\"badge bg-success\">found</span>");
+        }
+        return new MarkupString("<span class=\"badge bg-dark\">not found</span>");
+    }
+
+    private static string PlanText(Result r)
+    {
+        if (!r.Searched || !r.HasMatch)
+        {
+            return "—";
+        }
+        if (r.IsRemoteBetterThanLocal)
+        {
+            return r.Unavailable
+                ? "Case 2 (remote better) — but source unavailable, would skip"
+                : "Case 2 — would send URL only (Hydrus re-downloads)";
+        }
+        return "Case 1 — would add tags + associate URL to existing file";
+    }
+
+    public void Dispose()
+    {
+        Session.Changed -= OnSessionChanged;
+    }
+}
