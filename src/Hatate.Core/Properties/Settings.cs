@@ -166,6 +166,11 @@ namespace Hatate.Properties
 		public bool FocusHydrusPage { get; set; } = true;
 		public byte Hydrus_AutoSendBehaviour { get; set; } = 0;
 
+		// Case 2: after Hydrus re-imports the better remote version, flag the original
+		// and the new copy as a POTENTIAL duplicate pair so they show up in Hydrus's
+		// duplicate filter for the user to resolve. Never deletes anything itself.
+		public bool SetOriginalAsDuplicate { get; set; } = true;
+
 		public bool HydrusQuery_InboxOnly { get; set; } = false;
 		public bool HydrusQuery_ArchiveOnly { get; set; } = false;
 		public bool HydrusQuery_WarnBeforeImport { get; set; } = true;

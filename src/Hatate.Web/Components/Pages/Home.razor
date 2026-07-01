@@ -124,6 +124,35 @@
     </div>
 }
 
+@if (Session.CaseTwoJobs.Count > 0)
+{
+    <div class="card mb-3 border-info">
+        <div class="card-header bg-info-subtle py-2 d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <span>
+                <strong>Case 2 duplicates</strong>
+                <span class="text-secondary small ms-1">— a better copy was re-imported; flag the original for Hydrus's duplicate filter</span>
+            </span>
+            <span class="d-flex align-items-center gap-2">
+                <button class="btn btn-sm btn-info" @onclick="() => Session.ReconcileCaseTwoAsync()" disabled="@(Busy || Session.CaseTwoPendingCount == 0)">
+                    @(Session.IsReconciling ? "Reconciling…" : $"Reconcile ({Session.CaseTwoPendingCount})")
+                </button>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => Session.ClearResolvedCaseTwo()" disabled="@Busy">Clear done</button>
+            </span>
+        </div>
+        <ul class="list-group list-group-flush">
+            @foreach (var job in Session.CaseTwoJobs)
+            {
+                <li class="list-group-item py-1 d-flex align-items-center gap-2 small">
+                    @CaseTwoBadge(job.State)
+                    <span class="text-secondary">@job.Label</span>
+                    <span class="flex-grow-1">@job.Note</span>
+                    <a href="@job.Url" target="_blank" rel="noopener noreferrer" class="text-decoration-none">source ↗</a>
+                </li>
+            }
+        </ul>
+    </div>
+}
+
 @if (Session.Results.Count > 0)
 {
     <div class="card mb-3">
@@ -193,9 +222,23 @@
     private bool inboxOnly = false;
     private bool archiveOnly = false;
 
-    private bool Busy => Session.IsQuerying || Session.IsSearching || Session.IsSending;
+    private bool Busy => Session.IsQuerying || Session.IsSearching || Session.IsSending || Session.IsReconciling;
 
     private string ScopeLabel => Session.CheckedCount > 0 ? $"{Session.CheckedCount} selected" : $"all {Session.Results.Count}";
+
+    private static MarkupString CaseTwoBadge(CaseTwoState state)
+    {
+        var (cls, text) = state switch
+        {
+            CaseTwoState.Pending => ("bg-secondary", "importing"),
+            CaseTwoState.DryRun => ("bg-warning text-dark", "dry-run"),
+            CaseTwoState.Duplicated => ("bg-info text-dark", "flagged"),
+            CaseTwoState.SameFile => ("bg-secondary", "same file"),
+            CaseTwoState.Failed => ("bg-danger", "failed"),
+            _ => ("bg-secondary", state.ToString()),
+        };
+        return new MarkupString($"<span class=\"badge {cls}\">{text}</span>");
+    }
 
     protected override async Task OnInitializedAsync()
     {

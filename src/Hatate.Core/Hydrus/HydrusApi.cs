@@ -284,6 +284,79 @@ namespace Hatate
 		}
 
 		/// <summary>
+		/// Ask Hydrus which file(s) it associates with a URL. For a URL we previously
+		/// sent, this resolves — deterministically, from Hydrus's URL index — to the
+		/// resulting file hash(es) and their import status once the download completes.
+		/// Returns null on a request failure; an empty list means the URL is known but
+		/// has no file yet (still downloading / unrecognised).
+		/// </summary>
+		public async Task<List<HydrusUrlFile>> GetUrlFiles(string url)
+		{
+			if (string.IsNullOrEmpty(url)) {
+				return null;
+			}
+
+			string json = await this.GetRequestAsync("/add_urls/get_url_files?url=" + System.Uri.EscapeDataString(url));
+
+			if (string.IsNullOrEmpty(json)) {
+				return null;
+			}
+
+			List<HydrusUrlFile> files = new List<HydrusUrlFile>();
+
+			try {
+				dynamic parsed = JObject.Parse(json);
+				JArray statuses = parsed.url_file_statuses;
+
+				if (statuses != null) {
+					foreach (JToken token in statuses) {
+						JObject status = token as JObject;
+
+						if (status == null) {
+							continue;
+						}
+
+						files.Add(new HydrusUrlFile {
+							Status = (int?)status["status"] ?? 0,
+							Hash = (string)status["hash"],
+							Note = (string)status["note"]
+						});
+					}
+				}
+			} catch {
+				return null;
+			}
+
+			return files;
+		}
+
+		/// <summary>
+		/// Mark two files as a POTENTIAL duplicate pair so they surface in Hydrus's
+		/// built-in duplicate filter. This never merges or deletes anything — the user
+		/// resolves the pair (comparing side-by-side, deleting the worse) in Hydrus.
+		/// (relationship 0 = potential duplicates in the manage_file_relationships API.)
+		/// </summary>
+		public async Task<bool> SetPotentialDuplicate(string hashA, string hashB)
+		{
+			if (string.IsNullOrEmpty(hashA) || string.IsNullOrEmpty(hashB) || hashA == hashB) {
+				return false;
+			}
+
+			string postData = @"{
+				""relationships"": [
+					{
+						""hash_a"": """ + hashA + @""",
+						""hash_b"": """ + hashB + @""",
+						""relationship"": 0,
+						""do_default_content_merge"": false
+					}
+				]
+			}";
+
+			return await this.PostRequestAsync("/manage_file_relationships/set_file_relationships", postData) != null;
+		}
+
+		/// <summary>
 		/// Get client pages.
 		/// </summary>
 		public async Task<JArray> GetPages()
@@ -728,6 +801,24 @@ namespace Hatate
 		public string LastErrorMessage
 		{
 			get { return this.lastErrorMessage; }
+		}
+	}
+
+	/// <summary>
+	/// One file Hydrus associates with a URL, as returned by get_url_files.
+	/// Status mirrors Hydrus's import status: 0 unknown, 1 successful/new,
+	/// 2 already in db, 3 deleted, 4 failed, 7 vetoed.
+	/// </summary>
+	public sealed class HydrusUrlFile
+	{
+		public int Status { get; set; }
+		public string Hash { get; set; }
+		public string Note { get; set; }
+
+		/// <summary>True when Hydrus has a concrete imported file for the URL (new or already-in-db).</summary>
+		public bool IsImported
+		{
+			get { return (this.Status == 1 || this.Status == 2) && !string.IsNullOrEmpty(this.Hash); }
 		}
 	}
 }

@@ -263,6 +263,26 @@
     </div>
 </div>
 
+@* ---------- Duplicate handling (Case 2) ---------- *@
+<div class="card mb-3">
+    <div class="card-header">Duplicate handling (Case 2)</div>
+    <div class="card-body">
+        <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch" id="setdupe" @bind="Cfg.S.SetOriginalAsDuplicate" />
+            <label class="form-check-label" for="setdupe">After a Case&nbsp;2 re-import, set the original as a duplicate</label>
+        </div>
+        <div class="small text-secondary mt-2">
+            When the remote copy is better, Hydrus re-downloads it as a <em>new</em> file — leaving your original behind.
+            With this on, once Hatate confirms the new file imported it flags the original and the new copy as a
+            <strong>potential duplicate pair</strong>, so they show up together in Hydrus's built-in
+            <strong>duplicate filter</strong> where you compare them side-by-side and delete the worse one.
+            <br />
+            Hatate never deletes anything itself. Confirming + flagging happens when you press
+            <strong>Reconcile</strong> on the dashboard (or automatically once the inbox monitor is added). Applies on LIVE only.
+        </div>
+    </div>
+</div>
+
 @* ---------- Whitelist ---------- *@
 <div class="card mb-3">
     <div class="card-header">Tag whitelist</div>

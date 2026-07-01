@@ -493,6 +493,7 @@ public sealed class SearchSession
                 if (success)
                 {
                     this.sent.Add(r);
+                    this.RecordCaseTwoIfNeeded(r);
                     ok++;
                 }
                 else
@@ -721,6 +722,7 @@ public sealed class SearchSession
             if (ok)
             {
                 this.sent.Add(r);
+                this.RecordCaseTwoIfNeeded(r);
                 this.Status = "Sent to Hydrus.";
             }
             else
@@ -782,6 +784,7 @@ public sealed class SearchSession
                 if (success)
                 {
                     this.sent.Add(r);
+                    this.RecordCaseTwoIfNeeded(r);
                     ok++;
                 }
                 else
@@ -802,8 +805,197 @@ public sealed class SearchSession
         }
     }
 
+    /*
+    ============================================
+    Case 2 duplicate reconciliation (Tier B)
+    ============================================
+    When the remote copy is better we send its URL and Hydrus re-downloads it as a NEW
+    file — leaving the original behind. Rather than delete anything ourselves, we record
+    the (original hash + URL) pair, and later ask Hydrus which file that exact URL
+    imported. Once it's a different file, we flag the two as a POTENTIAL duplicate so
+    they surface in Hydrus's built-in duplicate filter for the user to resolve.
+    */
+
+    private readonly List<CaseTwoJob> caseTwoJobs = new();
+    public IReadOnlyList<CaseTwoJob> CaseTwoJobs => this.caseTwoJobs;
+    public int CaseTwoPendingCount => this.caseTwoJobs.Count(j => j.State is CaseTwoState.Pending or CaseTwoState.DryRun);
+    public bool IsReconciling { get; private set; }
+
+    /// <summary>Record a Case-2 send so it can be reconciled into Hydrus's dup filter later.</summary>
+    private void RecordCaseTwoIfNeeded(Result r)
+    {
+        if (!Options.Default.SetOriginalAsDuplicate)
+        {
+            return;
+        }
+
+        // Only Case 2 (remote better -> URL sent -> new file imported) creates a duplicate.
+        if (!(r.HasMatch && r.IsRemoteBetterThanLocal) || r.Unavailable)
+        {
+            return;
+        }
+
+        if (r.Local is null || string.IsNullOrEmpty(r.Local.Hash) || string.IsNullOrEmpty(r.Url))
+        {
+            return;
+        }
+
+        // Don't double-record the same original + URL.
+        if (this.caseTwoJobs.Any(j => j.OriginalHash == r.Local.Hash && j.Url == r.Url))
+        {
+            return;
+        }
+
+        this.caseTwoJobs.Add(new CaseTwoJob
+        {
+            OriginalHash = r.Local.Hash,
+            Url = r.Url!,
+            Label = $"{r.Local.Width}x{r.Local.Height} {r.Local.Format}",
+        });
+    }
+
+    /// <summary>
+    /// For each recorded Case-2 send, ask Hydrus what its URL imported. When it's a
+    /// different, imported file, flag the pair as a potential duplicate (LIVE only;
+    /// dry-run just reports). Safe to run repeatedly — imports that haven't finished
+    /// stay pending.
+    /// </summary>
+    public async Task ReconcileCaseTwoAsync()
+    {
+        if (this.IsReconciling)
+        {
+            return;
+        }
+
+        var pending = this.caseTwoJobs.Where(j => j.State is CaseTwoState.Pending or CaseTwoState.DryRun).ToList();
+
+        if (pending.Count == 0)
+        {
+            this.Status = "No Case-2 duplicates to reconcile.";
+            this.RaiseChanged();
+            return;
+        }
+
+        this.IsReconciling = true;
+        this.RaiseChanged();
+
+        int flagged = 0, waiting = 0, failed = 0, same = 0;
+
+        try
+        {
+            App.hydrusApi.ResetUnreachableFlag();
+
+            foreach (CaseTwoJob job in pending)
+            {
+                if (App.hydrusApi.Unreachable)
+                {
+                    break;
+                }
+
+                List<HydrusUrlFile>? files = await App.hydrusApi.GetUrlFiles(job.Url);
+
+                if (files is null)
+                {
+                    job.Note = "couldn't ask Hydrus about this URL.";
+                    job.State = CaseTwoState.Failed;
+                    failed++;
+                    continue;
+                }
+
+                HydrusUrlFile? imported = files.FirstOrDefault(f => f.IsImported);
+
+                if (imported is null)
+                {
+                    HydrusUrlFile? bad = files.FirstOrDefault(f => f.Status is 3 or 4 or 7);
+
+                    if (bad is not null)
+                    {
+                        job.Note = $"Hydrus didn't import the re-download (status {bad.Status}); original left as-is.";
+                        job.State = CaseTwoState.Failed;
+                        failed++;
+                    }
+                    else
+                    {
+                        job.Note = "still waiting for Hydrus to finish importing…";
+                        waiting++;
+                    }
+                    continue;
+                }
+
+                job.NewHash = imported.Hash;
+
+                if (imported.Hash == job.OriginalHash)
+                {
+                    job.Note = "the URL resolved to the same file — nothing to duplicate.";
+                    job.State = CaseTwoState.SameFile;
+                    same++;
+                    continue;
+                }
+
+                if (!this.LiveMode)
+                {
+                    job.Note = "DRY-RUN: would flag the original + new copy as a potential duplicate.";
+                    job.State = CaseTwoState.DryRun;
+                    continue;
+                }
+
+                bool ok = await App.hydrusApi.SetPotentialDuplicate(job.OriginalHash, imported.Hash);
+
+                if (ok)
+                {
+                    job.Note = "flagged as a potential duplicate — resolve it in Hydrus's duplicate filter.";
+                    job.State = CaseTwoState.Duplicated;
+                    flagged++;
+                }
+                else
+                {
+                    job.Note = "failed to set the duplicate relationship in Hydrus.";
+                    job.State = CaseTwoState.Failed;
+                    failed++;
+                }
+            }
+
+            this.Status = this.LiveMode
+                ? $"Reconcile: {flagged} flagged as duplicates, {waiting} still importing, {same} unchanged, {failed} failed."
+                : $"DRY-RUN reconcile: {this.caseTwoJobs.Count(j => j.State == CaseTwoState.DryRun)} ready to flag, {waiting} still importing — enable LIVE to apply.";
+        }
+        finally
+        {
+            this.IsReconciling = false;
+            this.RaiseChanged();
+        }
+    }
+
+    /// <summary>Drop reconcile jobs that are done (kept: still-pending ones).</summary>
+    public void ClearResolvedCaseTwo()
+    {
+        this.caseTwoJobs.RemoveAll(j => j.State is not (CaseTwoState.Pending or CaseTwoState.DryRun));
+        this.RaiseChanged();
+    }
+
     private void RaiseChanged() => this.Changed?.Invoke();
 }
 
 /// <summary>A Hydrus file or tag service (display name + service key).</summary>
 public sealed record HydrusService(string Name, string Key);
+
+/// <summary>State of a Case-2 duplicate-reconciliation job.</summary>
+public enum CaseTwoState
+{
+    Pending,     // waiting for Hydrus to import the re-download
+    DryRun,      // import confirmed; would flag as duplicate once LIVE
+    Duplicated,  // flagged as a potential duplicate in Hydrus
+    SameFile,    // the URL resolved to the original file; nothing to do
+    Failed,      // the re-download didn't import, or the API call failed
+}
+
+/// <summary>A pending/So-far-resolved Case-2 duplicate reconciliation.</summary>
+public sealed class CaseTwoJob
+{
+    public required string OriginalHash { get; init; }
+    public required string Url { get; init; }
+    public required string Label { get; init; }
+    public CaseTwoState State { get; set; } = CaseTwoState.Pending;
+    public string Note { get; set; } = "waiting for Hydrus to import the better version…";
+    public string? NewHash { get; set; }
+}
