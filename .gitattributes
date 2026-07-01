@@ -1,7 +1,2 @@
-# Normalize line endings: store as LF in the repo, check out native on Windows.
+# Auto detect text files and perform LF normalization
 * text=auto
-*.cs text
-*.csproj text
-*.json text
-*.razor text
-*.md text
