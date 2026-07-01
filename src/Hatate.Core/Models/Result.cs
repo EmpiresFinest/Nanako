@@ -106,6 +106,7 @@ namespace Hatate
 		public void Reset()
 		{
 			this.Searched = false;
+			this.RateLimited = false;
 			this.Full = null;
 			this.Rating = IqdbApi.Enums.Rating.Unrated;
 			this.matchIndex = -1;
@@ -229,6 +230,14 @@ namespace Hatate
 
 		public string LocalImageFilePath { get; set; }
 		public bool Searched { get; set; }
+
+		/// <summary>
+		/// True when the last search attempt was rejected by the search engine's rate
+		/// limit (or a transient HTTP error like 429/503), rather than genuinely
+		/// returning no match. Such a result is NOT counted as "not found" and is left
+		/// un-searched so it can be retried later.
+		/// </summary>
+		public bool RateLimited { get; set; }
 		public List<Tag> Tags { get; set; }
 		public List<Tag> Ignoreds { get; set; }
 		public string ThumbPath { get; set; }
@@ -372,6 +381,10 @@ namespace Hatate
 		{
 			get
 			{
+				if (this.RateLimited) {
+					return Enum.ResultStatus.RateLimited;
+				}
+
 				if (!this.Searched) {
 					return Enum.ResultStatus.Unsearched;
 				}
@@ -397,12 +410,14 @@ namespace Hatate
 		{
 			get
 			{
-				if (!this.Searched) {
-					return null;
-				}
-
+				// Warnings (incl. the rate-limit notice) should always surface, even
+				// before a result is considered "searched".
 				if (this.HasWarnings) {
 					return "- " + string.Join("\n- ", this.warnings);
+				}
+
+				if (!this.Searched) {
+					return null;
 				}
 
 				string usedSearchEngineName = "IQDB";

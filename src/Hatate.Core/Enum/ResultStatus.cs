@@ -11,6 +11,7 @@ namespace Hatate.Enum
 		Warning,
 		NotFound,
 		RemoteBetter,
-		Found
+		Found,
+		RateLimited
 	}
 }

@@ -135,6 +135,8 @@ namespace Hatate.Properties
 		public string NotfoundTag { get; set; } = "hatate:not found";
 		public bool AddFoundTag { get; set; } = false;
 		public string FoundTag { get; set; } = "hatate:found";
+		public bool RemoveProcessingTag { get; set; } = true;
+		public string ProcessingTag { get; set; } = "hatate:processing";
 		public bool UseWhitelist { get; set; } = false;
 		public bool LogMatchedUrls { get; set; } = false;
 		public byte SearchedParenthesisValue { get; set; } = 1;

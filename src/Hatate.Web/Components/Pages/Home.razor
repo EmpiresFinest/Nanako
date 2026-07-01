@@ -94,6 +94,11 @@
     <div class="d-flex align-items-center gap-2">
         <span class="badge bg-success">@Session.Found found</span>
         <span class="badge bg-secondary">@Session.NotFound not found</span>
+        @if (Session.RateLimitedCount > 0)
+        {
+            <span class="badge bg-info text-dark">@Session.RateLimitedCount rate limited</span>
+            <button class="btn btn-sm btn-outline-info py-0" @onclick="() => Session.RetryRateLimitedAsync()" disabled="@Busy">Retry</button>
+        }
         <span class="badge bg-info text-dark">@Session.Results.Count loaded</span>
         <div class="form-check form-switch ms-2 mb-0" title="When LIVE, actions write to Hydrus. Dry-run only reports what would happen.">
             <input class="form-check-input" type="checkbox" role="switch" id="live" checked="@Session.LiveMode"
@@ -238,6 +243,10 @@
 
     private static MarkupString StatusBadge(Result r)
     {
+        if (r.RateLimited)
+        {
+            return new MarkupString("<span class=\"badge bg-info text-dark\">rate limited</span>");
+        }
         if (!r.Searched)
         {
             return new MarkupString("<span class=\"badge bg-secondary\">queued</span>");

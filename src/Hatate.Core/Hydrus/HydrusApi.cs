@@ -158,6 +158,49 @@ namespace Hatate
 		}
 
 		/// <summary>
+		/// Delete one or more tags from an existing file (by hash) in the configured
+		/// tag service. Uses the action-based form of /add_tags/add_tags with action
+		/// "1" (delete). Local tag services accept 0=add / 1=delete.
+		/// </summary>
+		public async Task<bool> RemoveTagsForFile(string fileHash, System.Collections.Generic.IEnumerable<string> tags)
+		{
+			if (string.IsNullOrEmpty(fileHash) || tags == null) {
+				return false;
+			}
+
+			System.Collections.Generic.List<Tag> tagObjects = new System.Collections.Generic.List<Tag>();
+
+			foreach (string tag in tags) {
+				if (!string.IsNullOrWhiteSpace(tag)) {
+					tagObjects.Add(new Tag(tag.Trim(), true));
+				}
+			}
+
+			if (tagObjects.Count < 1) {
+				return false;
+			}
+
+			string tagServiceNameOrKey = await this.GetTagServiceNameOrKey();
+
+			if (string.IsNullOrEmpty(tagServiceNameOrKey)) {
+				return false;
+			}
+
+			bool shouldUseTagServiceKeyInsteadOfName = await this.ShouldUseTagServiceKeyInsteadOfName();
+
+			string postData = (@"{
+				""hash"": """ + fileHash + @""",
+				""" + (shouldUseTagServiceKeyInsteadOfName ? "service_keys_to_actions_to_tags" : "service_names_to_actions_to_tags") + @""": {
+					""" + tagServiceNameOrKey + @""": {
+						""1"": [" + this.TagsListToString(tagObjects) + @"]
+					}
+				}
+			}");
+
+			return await this.PostRequestAsync("/add_tags/add_tags", postData) != null;
+		}
+
+		/// <summary>
 		/// Send a single URL to Hydrus.
 		/// </summary>
 		public async Task<bool> SendUrl(Result result, string url)

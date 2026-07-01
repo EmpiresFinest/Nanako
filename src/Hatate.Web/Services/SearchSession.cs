@@ -64,6 +64,9 @@ public sealed class SearchSession
     public int Found { get; private set; }
     public int NotFound { get; private set; }
 
+    /// <summary>Images the search engine rate-limited (searched inconclusively; retryable).</summary>
+    public int RateLimitedCount => this.results.Count(r => r.RateLimited);
+
     /// <summary>The result currently open in the review detail pane.</summary>
     public Result? Selected { get; private set; }
     public int SelectedIndex => this.Selected is null ? -1 : this.results.IndexOf(this.Selected);
@@ -367,6 +370,44 @@ public sealed class SearchSession
         await this.MaybeAutoSendAfterSearchAsync(scope);
     }
 
+    /// <summary>
+    /// Re-run only the images the engine rate-limited last time (they were left
+    /// un-searched). Use after waiting out the limit.
+    /// </summary>
+    public async Task RetryRateLimitedAsync()
+    {
+        if (this.IsSearching)
+        {
+            return;
+        }
+
+        var scope = this.results.Where(r => r.RateLimited).ToList();
+
+        if (scope.Count == 0)
+        {
+            this.Status = "No rate-limited images to retry.";
+            this.RaiseChanged();
+            return;
+        }
+
+        this.IsSearching = true;
+        this.search.EnableHydrusWriteback = false;
+        this.cts = new CancellationTokenSource();
+        this.RaiseChanged();
+
+        try
+        {
+            await this.search.RunAsync(scope, this.cts.Token);
+        }
+        finally
+        {
+            this.IsSearching = false;
+            this.RaiseChanged();
+        }
+
+        await this.MaybeAutoSendAfterSearchAsync(scope);
+    }
+
     /// <summary>Reload the whitelist + ignored-tags lists after they've been edited in Settings.</summary>
     public void ReloadFilterLists()
     {
@@ -568,25 +609,37 @@ public sealed class SearchSession
     private readonly HashSet<Result> sent = new();
     public bool IsSent(Result r) => this.sent.Contains(r);
 
+    /// <summary>True when removing the processing tag on send is enabled and configured.</summary>
+    private static bool ProcessingTagRemovalActive =>
+        Options.Default.RemoveProcessingTag && !string.IsNullOrWhiteSpace(Options.Default.ProcessingTag);
+
     /// <summary>Whether a result has anything worth sending to Hydrus.</summary>
-    public bool IsSendable(Result r) => r.Searched && (r.HasMatch || r.HasTags);
+    public bool IsSendable(Result r) =>
+        r.Searched && !r.RateLimited && (r.HasMatch || r.HasTags || ProcessingTagRemovalActive);
 
     /// <summary>Human-readable description of what a send would do for a result.</summary>
     public string PlanFor(Result r)
     {
         if (!r.Searched)
         {
-            return "not searched";
+            return r.RateLimited ? "rate limited — retry later" : "not searched";
         }
+
+        string suffix = ProcessingTagRemovalActive ? $" + remove {Options.Default.ProcessingTag}" : "";
+
         if (r.HasMatch && r.IsRemoteBetterThanLocal)
         {
-            return r.Unavailable ? "skip — remote better but source unavailable" : "send URL only (Case 2)";
+            return r.Unavailable ? "skip — remote better but source unavailable" : "send URL only (Case 2)" + suffix;
         }
         if (r.HasMatch)
         {
-            return "add tags + associate URL (Case 1)";
+            return "add tags + associate URL (Case 1)" + suffix;
         }
-        return r.HasTags ? "add tags only (e.g. hatate:not found)" : "nothing to send";
+        if (r.HasTags)
+        {
+            return "add tags only (e.g. hatate:not found)" + suffix;
+        }
+        return ProcessingTagRemovalActive ? $"remove {Options.Default.ProcessingTag} only" : "nothing to send";
     }
 
     /// <summary>Send the currently-selected result (or dry-run report it).</summary>

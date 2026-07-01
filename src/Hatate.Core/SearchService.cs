@@ -237,6 +237,9 @@ namespace Hatate
 				return;
 			}
 
+			// Fresh attempt: clear any prior rate-limit notation.
+			result.RateLimited = false;
+
 			// Search the image
 			switch (searchEngine) {
 				case Enum.SearchEngine.IQDB:
@@ -250,6 +253,22 @@ namespace Hatate
 			}
 
 			if (this.stopped) {
+				// Hard stop (e.g. SauceNAO daily limit). Leave the result un-searched so
+				// it's retried later; the engine already flagged it RateLimited if relevant.
+				this.RaiseResultUpdated(result);
+
+				return;
+			}
+
+			// The engine was rate-limited (or hit a transient HTTP error) rather than
+			// genuinely finding nothing. Notate it, don't count it as not-found, and
+			// leave it un-searched so it can be retried later — no fallback retry either.
+			if (result.RateLimited) {
+				this.SetStatus("Rate limited by " + searchEngine + " - will retry later.");
+				result.AddWarning(searchEngine + " rate limit reached - not searched, try again later.");
+				this.RaiseResultUpdated(result);
+				this.RaiseProgress(0);
+
 				return;
 			}
 
@@ -300,8 +319,21 @@ namespace Hatate
 
 			try {
 				iqdbResult = await new IqdbApi.IqdbClient().SearchFile(fs);
-			} catch (Exception) {
-				// FormatException may happen in case of an invalid HTML response where no tags can be parsed
+			} catch (System.Net.Http.HttpRequestException ex) {
+				// IQDB throttling / temporary outage surfaces as a non-success HTTP code.
+				if (this.IsRateLimitStatus(ex.StatusCode)) {
+					result.RateLimited = true;
+				}
+			} catch (Exception ex) {
+				// FormatException may happen in case of an invalid HTML response where no
+				// tags can be parsed. Some throttling also bubbles up as a generic
+				// exception, so sniff the message for the tell-tale codes/phrases.
+				string message = ex.Message ?? "";
+
+				if (message.Contains("429") || message.Contains("503") || message.Contains("509")
+					|| message.IndexOf("too many", System.StringComparison.OrdinalIgnoreCase) >= 0) {
+					result.RateLimited = true;
+				}
 			}
 
 			result.UsedSearchEngine = Enum.SearchEngine.IQDB;
@@ -339,7 +371,17 @@ namespace Hatate
 			}
 
 			if (sauceNao.DailyLimitExceeded) {
+				// Hard daily cap: notate this file and stop the whole run (no point
+				// hammering a spent daily allowance).
+				result.RateLimited = true;
 				this.StopSearches("SauceNAO daily search limit exceeded.");
+
+				return;
+			}
+
+			if (sauceNao.RateLimited) {
+				// Short-term throttle: flag this file for retry but keep going.
+				result.RateLimited = true;
 
 				return;
 			}
@@ -665,11 +707,51 @@ namespace Hatate
 				return false;
 			}
 
+			bool sent;
+
 			if (result.HasMatch && result.IsRemoteBetterThanLocal) {
-				return await this.SendUrlOnly(result, result.Url);
+				sent = await this.SendUrlOnly(result, result.Url);
+			} else {
+				sent = await this.SendTagsAndAssociateUrlAsync(result);
 			}
 
-			return await this.SendTagsAndAssociateUrlAsync(result);
+			// Once an image has been processed and its results sent, it's no longer
+			// "processing" — drop that tag so it's classified as found / not found.
+			if (sent) {
+				await this.RemoveProcessingTag(result);
+			}
+
+			return sent;
+		}
+
+		/// <summary>
+		/// Remove the configured "processing" tag (e.g. hatate:processing) from the
+		/// existing Hydrus file, if enabled. Applies to both Case 1 and Case 2: either
+		/// way the local file has been handled and should leave the processing queue.
+		/// A failure here is non-fatal (the send itself already succeeded).
+		/// </summary>
+		private async Task RemoveProcessingTag(Result result)
+		{
+			if (!Options.Default.RemoveProcessingTag) {
+				return;
+			}
+
+			string tag = Options.Default.ProcessingTag;
+
+			if (String.IsNullOrWhiteSpace(tag)) {
+				return;
+			}
+
+			// No existing hash means nothing to remove from (and we never import).
+			if (result.Local == null || String.IsNullOrEmpty(result.Local.Hash)) {
+				return;
+			}
+
+			bool removed = await App.hydrusApi.RemoveTagsForFile(result.Local.Hash, new string[] { tag.Trim() });
+
+			if (!removed) {
+				result.AddWarning("Hydrus: sent, but failed to remove the \"" + tag.Trim() + "\" tag.");
+			}
 		}
 
 		/// <summary>Case 1 explicitly: add tags + associate URL to the existing file.</summary>
@@ -881,6 +963,22 @@ namespace Hatate
 
 			// Non-Hydrus input is not supported anymore; accept an existing thumb if any
 			return !String.IsNullOrEmpty(result.ThumbPath) && File.Exists(result.ThumbPath);
+		}
+
+		/// <summary>
+		/// Whether an HTTP status code indicates throttling / temporary unavailability
+		/// (rather than a genuine "no match"): 429 Too Many Requests, 503 Service
+		/// Unavailable, 509 Bandwidth Limit Exceeded.
+		/// </summary>
+		private bool IsRateLimitStatus(System.Net.HttpStatusCode? status)
+		{
+			if (status == null) {
+				return false;
+			}
+
+			int code = (int)status.Value;
+
+			return code == 429 || code == 503 || code == 509;
 		}
 
 		private bool ImageFormatIsSupported(Image image, Enum.SearchEngine searchEngine)

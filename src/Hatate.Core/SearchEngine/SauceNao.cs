@@ -16,6 +16,7 @@ namespace Hatate
 		private List<Match> matches = new List<Match>();
 		private string uploadedImageUrl = null;
 		private bool dailyLimitExceeded = false;
+		private bool rateLimited = false;
 
 		// Tag namespaces
 		private TagNamespace titleTagNamespace = App.tagNamespaces.Title;
@@ -99,6 +100,14 @@ namespace Hatate
 			fs.Close();
 			fs.Dispose();
 
+			// Rate-limit / temporary-unavailable HTTP codes: 429 Too Many Requests,
+			// 503 Service Unavailable, 509 Bandwidth Limit Exceeded.
+			int statusCode = (int)response.StatusCode;
+
+			if (statusCode == 429 || statusCode == 503 || statusCode == 509) {
+				this.rateLimited = true;
+			}
+
 			return await response.Content.ReadAsStringAsync();
 		}
 
@@ -123,11 +132,19 @@ namespace Hatate
 			}
 
 			if (results.Count < 1) {
-				// Check if search limit was exceeded
+				// Check if a search limit was exceeded
 				Supremes.Nodes.Element strong = doc.Select("strong").First;
 
-				if (strong != null && strong.Text == "Daily Search Limit Exceeded.") {
-					this.dailyLimitExceeded = true;
+				if (strong != null) {
+					string strongText = strong.Text ?? "";
+
+					if (strongText == "Daily Search Limit Exceeded.") {
+						this.dailyLimitExceeded = true;
+					} else if (strongText.IndexOf("Search Rate Too High", System.StringComparison.OrdinalIgnoreCase) >= 0
+						|| strongText.IndexOf("too many", System.StringComparison.OrdinalIgnoreCase) >= 0) {
+						// Short-term (per-30s) rate limit; retry shortly.
+						this.rateLimited = true;
+					}
 				}
 
 				return;
@@ -295,6 +312,26 @@ namespace Hatate
 				this.uploadedImageUrl = "https://saucenao.com/" + queryImageDisplay;
 			}
 
+			// SauceNAO's JSON header reports the account's remaining searches and a
+			// status code. A negative status is a client-side error; status -2 in
+			// particular is the short-term rate limit. long/short_remaining hitting 0
+			// means the daily / per-30s allowance is spent.
+			int? headerStatus = (int?)header.GetValue("status");
+			long? longRemaining = (long?)header.GetValue("long_remaining");
+			long? shortRemaining = (long?)header.GetValue("short_remaining");
+
+			if (headerStatus.HasValue && headerStatus.Value == -2) {
+				this.rateLimited = true;
+			}
+
+			if (shortRemaining.HasValue && shortRemaining.Value <= 0) {
+				this.rateLimited = true;
+			}
+
+			if (longRemaining.HasValue && longRemaining.Value <= 0) {
+				this.dailyLimitExceeded = true;
+			}
+
 			// No results, limit might be reached
 			if (results == null) {
 				return;
@@ -448,6 +485,15 @@ namespace Hatate
 		public bool DailyLimitExceeded
 		{
 			get { return this.dailyLimitExceeded; }
+		}
+
+		/// <summary>
+		/// True when SauceNAO rejected the search due to a short-term rate limit or a
+		/// transient HTTP error (429/503/509), as opposed to a genuine no-match.
+		/// </summary>
+		public bool RateLimited
+		{
+			get { return this.rateLimited; }
 		}
 
 		#endregion Accessor
