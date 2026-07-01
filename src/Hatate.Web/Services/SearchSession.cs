@@ -180,6 +180,7 @@ public sealed class SearchSession
         this.IsQuerying = true;
         this.results.Clear();
         this.checkedResults.Clear();
+        this.sent.Clear();
         this.Selected = null;
         this.Found = 0;
         this.NotFound = 0;
@@ -475,6 +476,168 @@ public sealed class SearchSession
             r.Tags.RemoveAll(t => t.Namespaced == v);
         }
         this.RaiseChanged();
+    }
+
+    /*
+    ============================================
+    Write-back to Hydrus (Phase 4)
+    ============================================
+    */
+
+    /// <summary>
+    /// Master safety switch. While false (the default) "send" actions only report
+    /// what they WOULD do (dry-run); when true they actually write to Hydrus.
+    /// </summary>
+    public bool LiveMode { get; set; }
+
+    /// <summary>True while a send is in flight.</summary>
+    public bool IsSending { get; private set; }
+
+    private readonly HashSet<Result> sent = new();
+    public bool IsSent(Result r) => this.sent.Contains(r);
+
+    /// <summary>Whether a result has anything worth sending to Hydrus.</summary>
+    public bool IsSendable(Result r) => r.Searched && (r.HasMatch || r.HasTags);
+
+    /// <summary>Human-readable description of what a send would do for a result.</summary>
+    public string PlanFor(Result r)
+    {
+        if (!r.Searched)
+        {
+            return "not searched";
+        }
+        if (r.HasMatch && r.IsRemoteBetterThanLocal)
+        {
+            return r.Unavailable ? "skip — remote better but source unavailable" : "send URL only (Case 2)";
+        }
+        if (r.HasMatch)
+        {
+            return "add tags + associate URL (Case 1)";
+        }
+        return r.HasTags ? "add tags only (e.g. hatate:not found)" : "nothing to send";
+    }
+
+    /// <summary>Send the currently-selected result (or dry-run report it).</summary>
+    public async Task SendSelectedAsync()
+    {
+        if (this.Selected is not null)
+        {
+            await this.SendOneAsync(this.Selected);
+        }
+    }
+
+    private async Task SendOneAsync(Result r)
+    {
+        if (r is null || this.IsSending)
+        {
+            return;
+        }
+
+        if (!this.IsSendable(r))
+        {
+            this.Status = "Nothing to send for this image.";
+            this.RaiseChanged();
+            return;
+        }
+
+        if (!this.LiveMode)
+        {
+            this.Status = $"DRY-RUN: would {this.PlanFor(r)} — enable LIVE to actually send.";
+            this.RaiseChanged();
+            return;
+        }
+
+        this.IsSending = true;
+        this.Status = "Sending to Hydrus...";
+        this.RaiseChanged();
+
+        try
+        {
+            App.hydrusApi.ResetUnreachableFlag();
+            bool ok = await this.search.SendToHydrusAsync(r);
+
+            if (ok)
+            {
+                this.sent.Add(r);
+                this.Status = "Sent to Hydrus.";
+            }
+            else
+            {
+                this.Status = App.hydrusApi.Unreachable
+                    ? "Send failed: " + App.hydrusApi.LastErrorMessage
+                    : "Send failed (see the image's warnings).";
+            }
+        }
+        finally
+        {
+            this.IsSending = false;
+            this.RaiseChanged();
+        }
+    }
+
+    /// <summary>Send every sendable result in scope (checked, or all when none checked).</summary>
+    public async Task SendScopeAsync()
+    {
+        if (this.IsSending)
+        {
+            return;
+        }
+
+        var targets = this.Scope().Where(this.IsSendable).ToList();
+
+        if (targets.Count == 0)
+        {
+            this.Status = "No searched images to send in the current scope.";
+            this.RaiseChanged();
+            return;
+        }
+
+        if (!this.LiveMode)
+        {
+            this.Status = $"DRY-RUN: would send {targets.Count} image(s) — enable LIVE to actually send.";
+            this.RaiseChanged();
+            return;
+        }
+
+        this.IsSending = true;
+        this.RaiseChanged();
+
+        int ok = 0, fail = 0;
+
+        try
+        {
+            App.hydrusApi.ResetUnreachableFlag();
+
+            foreach (Result r in targets)
+            {
+                if (App.hydrusApi.Unreachable)
+                {
+                    break;
+                }
+
+                bool success = await this.search.SendToHydrusAsync(r);
+
+                if (success)
+                {
+                    this.sent.Add(r);
+                    ok++;
+                }
+                else
+                {
+                    fail++;
+                }
+
+                this.Status = $"Sending to Hydrus... {ok} sent, {fail} failed";
+                this.RaiseChanged();
+            }
+
+            this.Status = $"Done. {ok} sent, {fail} failed" + (App.hydrusApi.Unreachable ? " (stopped — Hydrus unreachable)" : "") + ".";
+        }
+        finally
+        {
+            this.IsSending = false;
+            this.RaiseChanged();
+        }
     }
 
     private void RaiseChanged() => this.Changed?.Invoke();

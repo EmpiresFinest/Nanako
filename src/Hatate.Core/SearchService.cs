@@ -652,6 +652,49 @@ namespace Hatate
 		}
 
 		/// <summary>
+		/// Explicit per-result send used by the review UI. Applies the same policy
+		/// the auto-send would: if a match exists and the remote is better, send the
+		/// URL only (case 2); otherwise add tags + associate the URL to the existing
+		/// file (case 1). A not-found result (no match) falls into case 1 and simply
+		/// sends its tags (e.g. "hatate:not found") to the existing file. Never
+		/// imports. Returns true if anything was sent.
+		/// </summary>
+		public async Task<bool> SendToHydrusAsync(Result result)
+		{
+			if (result == null) {
+				return false;
+			}
+
+			if (result.HasMatch && result.IsRemoteBetterThanLocal) {
+				return await this.SendUrlOnly(result, result.Url);
+			}
+
+			return await this.SendTagsAndAssociateUrlAsync(result);
+		}
+
+		/// <summary>Case 1 explicitly: add tags + associate URL to the existing file.</summary>
+		public async Task<bool> SendTagsAndAssociateUrlAsync(Result result)
+		{
+			string hydrusPageKey = null;
+
+			if (Options.Default.AddImagesToHydrusPage) {
+				hydrusPageKey = await App.hydrusApi.GetPageNamed(Options.Default.HydrusPageName);
+
+				if (App.hydrusApi.Unreachable) {
+					hydrusPageKey = null;
+				}
+			}
+
+			return await this.AddTagsAndAssociateUrl(result, hydrusPageKey);
+		}
+
+		/// <summary>Case 2 explicitly: send the matched URL only.</summary>
+		public async Task<bool> SendUrlOnlyAsync(Result result)
+		{
+			return await this.SendUrlOnly(result, result != null ? result.Url : null);
+		}
+
+		/// <summary>
 		/// Case 1: our existing Hydrus copy is as good or better. Add the tags and
 		/// associate the source URL to the EXISTING file hash. This never imports a
 		/// file — if there is no existing hash we refuse and warn.

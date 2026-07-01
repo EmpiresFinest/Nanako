@@ -120,20 +120,36 @@ else
         }
     </div>
 
-    @* Plan *@
-    @if (r.HasMatch)
+    @* Plan + send *@
+    @if (r.Searched && Session.IsSendable(r))
     {
-        <div class="alert @(r.IsRemoteBetterThanLocal ? "alert-info" : "alert-success") py-2 px-3 small mb-3">
-            @if (r.IsRemoteBetterThanLocal)
-            {
-                <strong>Case 2 — remote is better.</strong>
-                @: Would send the URL only so Hydrus re-downloads and tags it itself.
-            }
-            else
-            {
-                <strong>Case 1 — your copy is as good or better.</strong>
-                @: Would add the tags below and associate the source URL to your existing file (never imports).
-            }
+        <div class="alert @(r.IsRemoteBetterThanLocal && r.HasMatch ? "alert-info" : "alert-success") py-2 px-3 mb-3">
+            <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+                <div class="small">
+                    @if (r.HasMatch && r.IsRemoteBetterThanLocal)
+                    {
+                        <strong>Case 2 — remote is better.</strong> @:Send the URL only so Hydrus re-downloads and tags it itself.
+                    }
+                    else if (r.HasMatch)
+                    {
+                        <strong>Case 1 — your copy is as good or better.</strong> @:Add the tags below and associate the source URL to your existing file (never imports).
+                    }
+                    else
+                    {
+                        <strong>Not found.</strong> @:Add the tags below (e.g. hatate:not found) to your existing file.
+                    }
+                </div>
+                <div class="text-nowrap">
+                    @if (Session.IsSent(r))
+                    {
+                        <span class="badge bg-success">✓ sent</span>
+                    }
+                    <button class="btn btn-sm @(Session.LiveMode ? "btn-danger" : "btn-outline-danger")"
+                            @onclick="() => Session.SendSelectedAsync()" disabled="@Session.IsSending">
+                        @(Session.LiveMode ? "Send to Hydrus" : "Dry-run send")
+                    </button>
+                </div>
+            </div>
         </div>
     }
 

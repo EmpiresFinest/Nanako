@@ -87,14 +87,21 @@
     </div>
 </div>
 
-<div class="d-flex align-items-center justify-content-between mb-2">
+<div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
     <div>
         <span class="text-secondary">Status:</span> <strong>@Session.Status</strong>
     </div>
-    <div>
+    <div class="d-flex align-items-center gap-2">
         <span class="badge bg-success">@Session.Found found</span>
         <span class="badge bg-secondary">@Session.NotFound not found</span>
         <span class="badge bg-info text-dark">@Session.Results.Count loaded</span>
+        <div class="form-check form-switch ms-2 mb-0" title="When LIVE, actions write to Hydrus. Dry-run only reports what would happen.">
+            <input class="form-check-input" type="checkbox" role="switch" id="live" checked="@Session.LiveMode"
+                   @onchange="(e) => Session.LiveMode = (bool)(e.Value ?? false)" />
+            <label class="form-check-label fw-bold @(Session.LiveMode ? "text-danger" : "text-secondary")" for="live">
+                @(Session.LiveMode ? "LIVE — writes to Hydrus" : "Dry-run")
+            </label>
+        </div>
     </div>
 </div>
 
@@ -109,6 +116,9 @@
                 <button class="btn btn-outline-danger" @onclick="RemoveBulk" disabled="@Busy">Remove</button>
             </div>
             <button class="btn btn-sm btn-success" @onclick="() => Session.SearchScopeAsync()" disabled="@(Busy)">Search @ScopeLabel</button>
+            <button class="btn btn-sm @(Session.LiveMode ? "btn-danger" : "btn-outline-danger")" @onclick="() => Session.SendScopeAsync()" disabled="@(Busy || Session.IsSending)">
+                @(Session.LiveMode ? "Send" : "Dry-run send") @ScopeLabel to Hydrus
+            </button>
         </div>
     </div>
 
@@ -136,7 +146,13 @@
                                 <span class="me-2">@(index + 1)</span>
                                 <span class="@(isSel ? "" : "text-secondary")">@(r.Local?.Width)x@(r.Local?.Height) @r.Local?.Format</span>
                             </span>
-                            <span>@StatusBadge(r)</span>
+                            <span>
+                                @StatusBadge(r)
+                                @if (Session.IsSent(r))
+                                {
+                                    <span class="badge bg-primary ms-1">sent</span>
+                                }
+                            </span>
                         </div>
                     </div>
                 }
@@ -158,7 +174,7 @@
     private bool inboxOnly = false;
     private bool archiveOnly = false;
 
-    private bool Busy => Session.IsQuerying || Session.IsSearching;
+    private bool Busy => Session.IsQuerying || Session.IsSearching || Session.IsSending;
 
     private string ScopeLabel => Session.CheckedCount > 0 ? $"{Session.CheckedCount} selected" : $"all {Session.Results.Count}";
 
