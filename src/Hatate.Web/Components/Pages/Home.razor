@@ -36,6 +36,29 @@
             <div class="col-md-6">
                 <label class="form-label">Tags (one per line)</label>
                 <textarea class="form-control" rows="3" @bind="tagsText" disabled="@Busy"></textarea>
+                @if (Session.SupportsServiceArgs)
+                {
+                    <div class="row g-2 mt-1">
+                        <div class="col-6">
+                            <label class="form-label small mb-0">File service</label>
+                            <select class="form-select form-select-sm" @bind="Session.SelectedFileServiceKey" disabled="@Busy">
+                                @foreach (var s in Session.FileServices)
+                                {
+                                    <option value="@s.Key">@s.Name</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small mb-0">Tag service</label>
+                            <select class="form-select form-select-sm" @bind="Session.SelectedTagServiceKey" disabled="@Busy">
+                                @foreach (var s in Session.TagServices)
+                                {
+                                    <option value="@s.Key">@s.Name</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+                }
             </div>
             <div class="col-md-3">
                 <label class="form-label">Limit (0 = all)</label>
@@ -142,7 +165,10 @@
     protected override async Task OnInitializedAsync()
     {
         Session.Changed += OnSessionChanged;
-        await Session.CheckHydrusAsync();
+        if (await Session.CheckHydrusAsync())
+        {
+            await Session.LoadServicesAsync();
+        }
     }
 
     private async void OnSessionChanged()
@@ -150,7 +176,13 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    private async Task CheckConnection() => await Session.CheckHydrusAsync();
+    private async Task CheckConnection()
+    {
+        if (await Session.CheckHydrusAsync())
+        {
+            await Session.LoadServicesAsync();
+        }
+    }
 
     private async Task RunQuery()
     {

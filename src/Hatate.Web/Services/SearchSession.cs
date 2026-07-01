@@ -78,6 +78,79 @@ public sealed class SearchSession
     public bool? HydrusReachable { get; private set; }
     public string HydrusHost => Options.Default.HydrusApiHost;
 
+    // Hydrus file/tag services for scoping a query (e.g. search a tag only within
+    // the "downloaded" tag service). Populated by LoadServicesAsync when the API
+    // version supports service arguments (>= v19).
+    public bool SupportsServiceArgs { get; private set; }
+    public List<HydrusService> FileServices { get; } = new();
+    public List<HydrusService> TagServices { get; } = new();
+    public string? SelectedFileServiceKey { get; set; }
+    public string? SelectedTagServiceKey { get; set; }
+
+    /// <summary>Load the file/tag service lists so the query can be scoped to a specific service.</summary>
+    public async Task LoadServicesAsync()
+    {
+        this.FileServices.Clear();
+        this.TagServices.Clear();
+
+        this.SupportsServiceArgs = await App.hydrusApi.DoesSearchFilesSupportsServiceArguments();
+
+        if (!this.SupportsServiceArgs)
+        {
+            this.RaiseChanged();
+            return;
+        }
+
+        JObject? services = await App.hydrusApi.GetServices();
+
+        if (services == null)
+        {
+            this.RaiseChanged();
+            return;
+        }
+
+        // Broadest domains first so the default selection is sensible.
+        AddServices(services, this.FileServices, "all_local_media", "all_local_files", "local_files", "file_repositories", "all_known_files");
+        AddServices(services, this.TagServices, "all_known_tags", "local_tags", "tag_repositories");
+
+        this.SelectedFileServiceKey ??= PickDefault(this.FileServices, Options.Default.HydrusQuery_FileServiceKey);
+        this.SelectedTagServiceKey ??= PickDefault(this.TagServices, Options.Default.HydrusQuery_TagServiceKey);
+
+        this.RaiseChanged();
+    }
+
+    private static void AddServices(JObject services, List<HydrusService> into, params string[] categories)
+    {
+        foreach (string category in categories)
+        {
+            if (services[category] is not JArray arr)
+            {
+                continue;
+            }
+
+            foreach (JObject svc in arr.OfType<JObject>())
+            {
+                string? key = (string?)svc["service_key"];
+                string? name = (string?)svc["name"];
+
+                if (!string.IsNullOrEmpty(key))
+                {
+                    into.Add(new HydrusService(name ?? key!, key!));
+                }
+            }
+        }
+    }
+
+    private static string? PickDefault(List<HydrusService> list, string saved)
+    {
+        if (list.Count == 0)
+        {
+            return null;
+        }
+
+        return !string.IsNullOrEmpty(saved) && list.Any(s => s.Key == saved) ? saved : list[0].Key;
+    }
+
     /// <summary>Ping the Hydrus API (read-only) to confirm host + key are valid.</summary>
     public async Task<bool> CheckHydrusAsync()
     {
@@ -128,7 +201,8 @@ public sealed class SearchSession
                 return;
             }
 
-            JArray? fileIds = await App.hydrusApi.SearchFiles(tagArray, inboxOnly, archiveOnly);
+            JArray? fileIds = await App.hydrusApi.SearchFiles(
+                tagArray, inboxOnly, archiveOnly, this.SelectedTagServiceKey, this.SelectedFileServiceKey);
 
             if (App.hydrusApi.Unreachable)
             {
@@ -405,3 +479,6 @@ public sealed class SearchSession
 
     private void RaiseChanged() => this.Changed?.Invoke();
 }
+
+/// <summary>A Hydrus file or tag service (display name + service key).</summary>
+public sealed record HydrusService(string Name, string Key);
