@@ -248,6 +248,11 @@
         }
         if (r.Found)
         {
+            // Differentiate Case 2 (remote better -> send URL only) with a yellow badge.
+            if (r.HasMatch && r.IsRemoteBetterThanLocal)
+            {
+                return new MarkupString("<span class=\"badge bg-warning text-dark\">found · Case 2</span>");
+            }
             return new MarkupString("<span class=\"badge bg-success\">found</span>");
         }
         return new MarkupString("<span class=\"badge bg-dark\">not found</span>");

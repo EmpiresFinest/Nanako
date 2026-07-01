@@ -13,7 +13,11 @@ else
     <div class="d-flex align-items-center justify-content-between mb-2">
         <h5 class="mb-0">Image @(idx + 1) <small class="text-secondary">@Short(r.Local?.Hash)</small></h5>
         <div>
-            @if (r.Searched && r.Found)
+            @if (r.Searched && r.Found && r.HasMatch && r.IsRemoteBetterThanLocal)
+            {
+                <span class="badge bg-warning text-dark">found · Case 2 (remote better)</span>
+            }
+            else if (r.Searched && r.Found)
             {
                 <span class="badge bg-success">found</span>
             }
