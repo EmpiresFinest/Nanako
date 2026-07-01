@@ -78,33 +78,44 @@
 @if (Session.Results.Count > 0)
 {
     <div class="card mb-3">
-        <div class="card-body py-2">
-            <div class="input-group input-group-sm" style="max-width:560px;">
-                <span class="input-group-text">Bulk tag (all @Session.Results.Count)</span>
+        <div class="card-body py-2 d-flex flex-wrap gap-2 align-items-center">
+            <div class="input-group input-group-sm" style="max-width:520px;">
+                <span class="input-group-text">Bulk tag (@ScopeLabel)</span>
                 <input class="form-control" placeholder="e.g. meta:to-review" @bind="bulkTag" @onkeydown="OnBulkKey" />
-                <button class="btn btn-outline-success" @onclick="AddBulk" disabled="@Busy">Add to all</button>
-                <button class="btn btn-outline-danger" @onclick="RemoveBulk" disabled="@Busy">Remove from all</button>
+                <button class="btn btn-outline-success" @onclick="AddBulk" disabled="@Busy">Add</button>
+                <button class="btn btn-outline-danger" @onclick="RemoveBulk" disabled="@Busy">Remove</button>
             </div>
+            <button class="btn btn-sm btn-success" @onclick="() => Session.SearchScopeAsync()" disabled="@(Busy)">Search @ScopeLabel</button>
         </div>
     </div>
 
     <div class="row g-3">
         <div class="col-md-4">
+            <div class="d-flex justify-content-between align-items-center mb-1 small">
+                <span class="text-secondary">@Session.CheckedCount selected</span>
+                <span>
+                    <button class="btn btn-link btn-sm p-0 me-2" @onclick="() => Session.CheckAll()">Select all</button>
+                    <button class="btn btn-link btn-sm p-0" @onclick="() => Session.ClearChecked()">None</button>
+                </span>
+            </div>
             <div class="list-group" style="max-height:70vh;overflow-y:auto;">
                 @{ int i = 0; }
                 @foreach (var r in Session.Results)
                 {
                     var index = i;
                     i++;
-                    <button type="button"
-                            class="list-group-item list-group-item-action d-flex align-items-center justify-content-between @(r == Session.Selected ? "active" : "")"
-                            @onclick="() => Session.Select(r)">
-                        <span>
-                            <span class="me-2">@(index + 1)</span>
-                            <span class="@(r == Session.Selected ? "" : "text-secondary")">@(r.Local?.Width)x@(r.Local?.Height) @r.Local?.Format</span>
-                        </span>
-                        <span>@StatusBadge(r)</span>
-                    </button>
+                    var isSel = r == Session.Selected;
+                    <div class="list-group-item d-flex align-items-center gap-2 @(isSel ? "active" : "")">
+                        <input type="checkbox" class="form-check-input mt-0" checked="@Session.IsChecked(r)"
+                               @onchange="(e) => Session.SetChecked(r, (bool)(e.Value ?? false))" @onclick:stopPropagation="true" />
+                        <div role="button" class="d-flex align-items-center justify-content-between flex-grow-1" style="cursor:pointer;" @onclick="() => Session.Select(r)">
+                            <span>
+                                <span class="me-2">@(index + 1)</span>
+                                <span class="@(isSel ? "" : "text-secondary")">@(r.Local?.Width)x@(r.Local?.Height) @r.Local?.Format</span>
+                            </span>
+                            <span>@StatusBadge(r)</span>
+                        </div>
+                    </div>
                 }
             </div>
         </div>
@@ -125,6 +136,8 @@
     private bool archiveOnly = false;
 
     private bool Busy => Session.IsQuerying || Session.IsSearching;
+
+    private string ScopeLabel => Session.CheckedCount > 0 ? $"{Session.CheckedCount} selected" : $"all {Session.Results.Count}";
 
     protected override async Task OnInitializedAsync()
     {
@@ -153,7 +166,7 @@
     {
         if (!string.IsNullOrWhiteSpace(bulkTag))
         {
-            Session.AddTagToAll(bulkTag);
+            Session.AddTagToScope(bulkTag);
             bulkTag = string.Empty;
         }
     }
@@ -162,7 +175,7 @@
     {
         if (!string.IsNullOrWhiteSpace(bulkTag))
         {
-            Session.RemoveTagFromAll(bulkTag);
+            Session.RemoveTagFromScope(bulkTag);
             bulkTag = string.Empty;
         }
     }

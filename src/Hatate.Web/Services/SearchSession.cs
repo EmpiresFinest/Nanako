@@ -48,6 +48,16 @@ public sealed class SearchSession
     public IReadOnlyList<Result> Results => this.results;
     private readonly List<Result> results = new();
 
+    // Checked/highlighted images for bulk actions (distinct from Selected, the one
+    // open in the detail pane). Bulk actions apply to these, or to all when empty.
+    private readonly HashSet<Result> checkedResults = new();
+    public bool IsChecked(Result r) => this.checkedResults.Contains(r);
+    public int CheckedCount => this.checkedResults.Count;
+
+    /// <summary>Results a bulk action applies to: the checked ones, or all when none are checked.</summary>
+    private IEnumerable<Result> Scope() =>
+        this.checkedResults.Count > 0 ? this.results.Where(this.checkedResults.Contains) : this.results;
+
     public string Status { get; private set; } = "Idle.";
     public bool IsSearching { get; private set; }
     public bool IsQuerying { get; private set; }
@@ -96,6 +106,7 @@ public sealed class SearchSession
 
         this.IsQuerying = true;
         this.results.Clear();
+        this.checkedResults.Clear();
         this.Selected = null;
         this.Found = 0;
         this.NotFound = 0;
@@ -219,6 +230,64 @@ public sealed class SearchSession
         this.RaiseChanged();
     }
 
+    public void SetChecked(Result result, bool isChecked)
+    {
+        if (isChecked)
+        {
+            this.checkedResults.Add(result);
+        }
+        else
+        {
+            this.checkedResults.Remove(result);
+        }
+        this.RaiseChanged();
+    }
+
+    public void CheckAll()
+    {
+        foreach (Result r in this.results)
+        {
+            this.checkedResults.Add(r);
+        }
+        this.RaiseChanged();
+    }
+
+    public void ClearChecked()
+    {
+        this.checkedResults.Clear();
+        this.RaiseChanged();
+    }
+
+    /// <summary>Search only the checked images (or all if none checked) that haven't been searched.</summary>
+    public async Task SearchScopeAsync()
+    {
+        if (this.IsSearching)
+        {
+            return;
+        }
+
+        var scope = this.Scope().ToList();
+        if (scope.Count == 0)
+        {
+            return;
+        }
+
+        this.IsSearching = true;
+        this.search.EnableHydrusWriteback = false;
+        this.cts = new CancellationTokenSource();
+        this.RaiseChanged();
+
+        try
+        {
+            await this.search.RunAsync(scope, this.cts.Token);
+        }
+        finally
+        {
+            this.IsSearching = false;
+            this.RaiseChanged();
+        }
+    }
+
     /// <summary>Re-search the selected image with one engine only (no retry fallback).</summary>
     public async Task SearchSelectedAsync(SearchEngine engine)
     {
@@ -302,8 +371,8 @@ public sealed class SearchSession
         this.RaiseChanged();
     }
 
-    /// <summary>Add a user tag to every loaded image.</summary>
-    public void AddTagToAll(string value)
+    /// <summary>Add a user tag to the checked images (or all when none are checked).</summary>
+    public void AddTagToScope(string value)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -311,15 +380,15 @@ public sealed class SearchSession
         }
 
         string v = value.Trim();
-        foreach (Result r in this.results)
+        foreach (Result r in this.Scope())
         {
             r.AddTag(new Tag(v, true) { Source = TagSource.User });
         }
         this.RaiseChanged();
     }
 
-    /// <summary>Remove a tag (matched by its namespaced form) from every loaded image.</summary>
-    public void RemoveTagFromAll(string value)
+    /// <summary>Remove a tag (matched by its namespaced form) from the checked images (or all).</summary>
+    public void RemoveTagFromScope(string value)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -327,7 +396,7 @@ public sealed class SearchSession
         }
 
         string v = value.Trim();
-        foreach (Result r in this.results)
+        foreach (Result r in this.Scope())
         {
             r.Tags.RemoveAll(t => t.Namespaced == v);
         }
