@@ -283,6 +283,8 @@ public sealed class SearchSession
             this.IsSearching = false;
             this.RaiseChanged();
         }
+
+        await this.MaybeAutoSendAfterSearchAsync(this.results);
     }
 
     public void StopSearch()
@@ -359,6 +361,76 @@ public sealed class SearchSession
         finally
         {
             this.IsSearching = false;
+            this.RaiseChanged();
+        }
+
+        await this.MaybeAutoSendAfterSearchAsync(scope);
+    }
+
+    /// <summary>Reload the whitelist + ignored-tags lists after they've been edited in Settings.</summary>
+    public void ReloadFilterLists()
+    {
+        this.search.LoadAllowedTags();
+        this.search.LoadIgnoredTags();
+    }
+
+    /// <summary>
+    /// After a search finishes, if the user turned on "auto-send" AND we're in LIVE
+    /// mode, send every sendable result that hasn't been sent yet. Uses the same safe
+    /// send path as the manual buttons (Case 1 = tags + associate URL to the existing
+    /// file; Case 2 = URL only), so it never imports a file locally.
+    /// </summary>
+    private async Task MaybeAutoSendAfterSearchAsync(IEnumerable<Result> scope)
+    {
+        if (!Options.Default.AutoSend || !this.LiveMode || this.IsSending)
+        {
+            return;
+        }
+
+        var targets = scope.Where(this.IsSendable).Where(r => !this.sent.Contains(r)).ToList();
+
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
+        this.IsSending = true;
+        this.RaiseChanged();
+
+        int ok = 0, fail = 0;
+
+        try
+        {
+            App.hydrusApi.ResetUnreachableFlag();
+
+            foreach (Result r in targets)
+            {
+                if (App.hydrusApi.Unreachable)
+                {
+                    break;
+                }
+
+                bool success = await this.search.SendToHydrusAsync(r);
+
+                if (success)
+                {
+                    this.sent.Add(r);
+                    ok++;
+                }
+                else
+                {
+                    fail++;
+                }
+
+                this.Status = $"Auto-sending to Hydrus... {ok} sent, {fail} failed";
+                this.RaiseChanged();
+            }
+
+            this.Status = $"Auto-send done. {ok} sent, {fail} failed" + (App.hydrusApi.Unreachable ? " (stopped — Hydrus unreachable)" : "") + ".";
+        }
+        finally
+        {
+            this.IsSending = false;
             this.RaiseChanged();
         }
     }

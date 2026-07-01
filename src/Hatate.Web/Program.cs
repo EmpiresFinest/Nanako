@@ -38,6 +38,7 @@ builder.Services.AddRazorComponents()
 
 // One shared session for this single-user tool.
 builder.Services.AddSingleton<SearchSession>();
+builder.Services.AddSingleton<SettingsService>();
 
 var app = builder.Build();
 

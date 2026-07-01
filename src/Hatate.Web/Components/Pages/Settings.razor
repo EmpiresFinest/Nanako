@@ -1,0 +1,365 @@
+@page "/settings"
+@inject SettingsService Cfg
+@using HEnum = Hatate.Enum
+
+<PageTitle>Hatate · Settings</PageTitle>
+
+<div class="d-flex align-items-center justify-content-between mb-3">
+    <h1 class="mb-0">Settings</h1>
+    <div class="d-flex align-items-center gap-2">
+        @if (!string.IsNullOrEmpty(Cfg.StatusMessage))
+        {
+            <span class="text-secondary small">@Cfg.StatusMessage</span>
+        }
+        <button class="btn btn-primary" @onclick="SaveAll">Save settings</button>
+    </div>
+</div>
+
+@* ---------- Hydrus connection ---------- *@
+<div class="card mb-3">
+    <div class="card-header">Hydrus connection</div>
+    <div class="card-body">
+        <div class="row g-3">
+            <div class="col-md-7">
+                <label class="form-label">API host (including port)</label>
+                <input class="form-control" placeholder="http://127.0.0.1:45869" @bind="Cfg.S.HydrusApiHost" />
+            </div>
+            <div class="col-md-5">
+                <label class="form-label">API access key</label>
+                <input class="form-control" type="password" autocomplete="off" @bind="Cfg.S.HydrusApiAccessKey" />
+            </div>
+        </div>
+        <div class="mt-3 d-flex align-items-center gap-2">
+            <button class="btn btn-outline-secondary btn-sm" @onclick="TestConnection" disabled="@Cfg.IsTesting">
+                @(Cfg.IsTesting ? "Testing..." : "Test connection")
+            </button>
+            @if (Cfg.ConnectionOk == true)
+            {
+                <span class="badge bg-success">Connected</span>
+            }
+            else if (Cfg.ConnectionOk == false)
+            {
+                <span class="badge bg-danger">Unreachable</span>
+            }
+        </div>
+    </div>
+</div>
+
+@* ---------- Search & matching ---------- *@
+<div class="card mb-3">
+    <div class="card-header">Search &amp; matching</div>
+    <div class="card-body">
+        <div class="row g-3">
+            <div class="col-md-4">
+                <label class="form-label">Search engine</label>
+                <select class="form-select" @bind="SearchEngineValue">
+                    @foreach (var e in System.Enum.GetValues<HEnum.SearchEngine>())
+                    {
+                        <option value="@((int)e)">@e</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Retry when not found</label>
+                <select class="form-select" @bind="RetryMethodValue">
+                    @foreach (var m in System.Enum.GetValues<Hatate.RetryMethod>())
+                    {
+                        <option value="@((int)m)">@RetryLabel(m)</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">SauceNAO API key</label>
+                <input class="form-control" autocomplete="off" @bind="Cfg.S.SauceNaoApiKey" />
+            </div>
+
+            <div class="col-md-3">
+                <label class="form-label">Min. similarity (%)</label>
+                <input type="number" min="0" max="100" class="form-control" @bind="Similarity" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Delay between searches (s)</label>
+                <input type="number" min="0" class="form-control" @bind="Cfg.S.Delay" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Thumbnail width (px)</label>
+                <input type="number" min="0" class="form-control" @bind="Cfg.S.ThumbWidth" />
+            </div>
+            <div class="col-md-3 d-flex flex-column justify-content-end">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="rnd" @bind="Cfg.S.Randomize" />
+                    <label class="form-check-label" for="rnd">Randomize delay (±50%)</label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="resize" @bind="Cfg.S.ResizeImage" />
+                    <label class="form-check-label" for="resize">Resize before upload</label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="parse" @bind="Cfg.S.ParseTags" />
+                    <label class="form-check-label" for="parse">Parse tags from booru</label>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@* ---------- Better-image rules (Case 1 vs Case 2) ---------- *@
+<div class="card mb-3">
+    <div class="card-header">"Better image" rules <span class="text-secondary small">— decide Case 1 (keep your copy) vs Case 2 (remote is better → send URL only)</span></div>
+    <div class="card-body">
+        <p class="small text-secondary">A remote match counts as "better than your copy" when it satisfies these comparisons. When it's better, sending uses <strong>Case 2</strong> (URL only, so Hydrus re-downloads); otherwise <strong>Case 1</strong> (tag your existing file, never import).</p>
+        <div class="row g-3">
+            <div class="col-md-3">
+                <label class="form-label">Preferred file format</label>
+                <select class="form-select" @bind="PreferredFormat">
+                    @foreach (var f in System.Enum.GetValues<HEnum.ImageFileFormat>())
+                    {
+                        <option value="@((int)f)">@f</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Remote width is…</label>
+                <select class="form-select" @bind="WidthOp">@ComparisonOptions()</select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Remote height is…</label>
+                <select class="form-select" @bind="HeightOp">@ComparisonOptions()</select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Remote file size is…</label>
+                <select class="form-select" @bind="SizeOp">@ComparisonOptions()</select>
+            </div>
+        </div>
+    </div>
+</div>
+
+@* ---------- Sources ---------- *@
+<div class="card mb-3">
+    <div class="card-header">Sources <span class="text-secondary small">— enable/disable and order by preference (top = highest priority)</span></div>
+    <div class="card-body p-0">
+        <table class="table table-sm align-middle mb-0">
+            <thead>
+                <tr>
+                    <th style="width:3rem;">#</th>
+                    <th>Source</th>
+                    <th class="text-center" style="width:6rem;">Enabled</th>
+                    <th class="text-center" style="width:6rem;">Get tags</th>
+                    <th class="text-end" style="width:8rem;">Order</th>
+                </tr>
+            </thead>
+            <tbody>
+                @{ int rank = 0; }
+                @foreach (var s in Cfg.Sources)
+                {
+                    var src = s;
+                    rank++;
+                    <tr class="@(src.Enabled ? "" : "table-secondary text-muted")">
+                        <td>@rank</td>
+                        <td>@SettingsService.SourceName(src)</td>
+                        <td class="text-center">
+                            <input class="form-check-input" type="checkbox" checked="@src.Enabled"
+                                   @onchange="(e) => src.Enabled = (bool)(e.Value ?? false)" />
+                        </td>
+                        <td class="text-center">
+                            <input class="form-check-input" type="checkbox" checked="@src.GetTags"
+                                   @onchange="(e) => src.GetTags = (bool)(e.Value ?? false)" />
+                        </td>
+                        <td class="text-end">
+                            <div class="btn-group btn-group-sm">
+                                <button class="btn btn-outline-secondary" @onclick="() => Cfg.MoveSourceUp(src)" disabled="@(rank == 1)">↑</button>
+                                <button class="btn btn-outline-secondary" @onclick="() => Cfg.MoveSourceDown(src)" disabled="@(rank == Cfg.Sources.Count)">↓</button>
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@* ---------- Tagging behaviour ---------- *@
+<div class="card mb-3">
+    <div class="card-header">Tagging behaviour</div>
+    <div class="card-body">
+        <label class="form-label">Which tags to keep</label>
+        <div class="row g-2 mb-3">
+            <div class="col-auto form-check ms-2">
+                <input class="form-check-input" type="checkbox" id="ts_user" @bind="Cfg.S.TagSource_User" />
+                <label class="form-check-label" for="ts_user">Your manual tags</label>
+            </div>
+            <div class="col-auto form-check ms-2">
+                <input class="form-check-input" type="checkbox" id="ts_booru" @bind="Cfg.S.TagSource_Booru" />
+                <label class="form-check-label" for="ts_booru">Booru tags</label>
+            </div>
+            <div class="col-auto form-check ms-2">
+                <input class="form-check-input" type="checkbox" id="ts_engine" @bind="Cfg.S.TagSource_SearchEngine" />
+                <label class="form-check-label" for="ts_engine">Search-engine tags</label>
+            </div>
+            <div class="col-auto form-check ms-2">
+                <input class="form-check-input" type="checkbox" id="ts_hatate" @bind="Cfg.S.TagSource_Hatate" />
+                <label class="form-check-label" for="ts_hatate">Hatate tags</label>
+            </div>
+        </div>
+
+        <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="rating" @bind="Cfg.S.AddRating" />
+            <label class="form-check-label" for="rating">Add the rating tag (safe/questionable/explicit)</label>
+        </div>
+
+        <div class="row g-3">
+            <div class="col-md-4">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="addfound" @bind="Cfg.S.AddFoundTag" />
+                    <label class="form-check-label" for="addfound">Add "found" tag</label>
+                </div>
+                <input class="form-control form-control-sm mt-1" @bind="Cfg.S.FoundTag" disabled="@(!Cfg.S.AddFoundTag)" />
+            </div>
+            <div class="col-md-4">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="addnotfound" @bind="Cfg.S.AddNotfoundTag" />
+                    <label class="form-check-label" for="addnotfound">Add "not found" tag</label>
+                </div>
+                <input class="form-control form-control-sm mt-1" @bind="Cfg.S.NotfoundTag" disabled="@(!Cfg.S.AddNotfoundTag)" />
+            </div>
+            <div class="col-md-4">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="addtagged" @bind="Cfg.S.AddTaggedTag" />
+                    <label class="form-check-label" for="addtagged">Add "tagged" tag</label>
+                </div>
+                <input class="form-control form-control-sm mt-1" @bind="Cfg.S.TaggedTag" disabled="@(!Cfg.S.AddTaggedTag)" />
+            </div>
+        </div>
+    </div>
+</div>
+
+@* ---------- Automation ---------- *@
+<div class="card mb-3">
+    <div class="card-header">Automation</div>
+    <div class="card-body">
+        <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch" id="autosend" @bind="Cfg.S.AutoSend" />
+            <label class="form-check-label" for="autosend">Automatically send results to Hydrus after each search</label>
+        </div>
+        <div class="small text-secondary mt-1">
+            Only fires when the dashboard's <strong>LIVE</strong> switch is on. Uses the same safe path as the manual buttons:
+            Case 1 adds tags + associates the source URL to your existing file; Case 2 sends the URL only. It never imports a file locally.
+        </div>
+    </div>
+</div>
+
+@* ---------- Whitelist ---------- *@
+<div class="card mb-3">
+    <div class="card-header">Tag whitelist</div>
+    <div class="card-body">
+        <div class="form-check form-switch mb-2">
+            <input class="form-check-input" type="checkbox" role="switch" id="usewl" @bind="Cfg.S.UseWhitelist" />
+            <label class="form-check-label" for="usewl">Only keep tags on the whitelist</label>
+        </div>
+        <p class="small text-secondary mb-1">
+            One entry per line. <code>namespace:*</code> keeps every tag in that namespace,
+            <code>namespace:value</code> keeps that exact tag, and a bare <code>value</code> keeps that unnamespaced tag.
+            An enabled-but-empty whitelist keeps nothing.
+        </p>
+        <textarea class="form-control font-monospace" rows="6" placeholder="character:*&#10;creator:*&#10;series:*"
+                  @bind="Cfg.WhitelistText" disabled="@(!Cfg.S.UseWhitelist)"></textarea>
+    </div>
+</div>
+
+@* ---------- Ignored tags ---------- *@
+<div class="card mb-4">
+    <div class="card-header">Ignored tags</div>
+    <div class="card-body">
+        <p class="small text-secondary mb-1">Tags listed here (exact namespaced form, one per line) are dropped from every result.</p>
+        <textarea class="form-control font-monospace" rows="5" @bind="Cfg.IgnoredsText"></textarea>
+    </div>
+</div>
+
+<div class="d-flex align-items-center gap-2 mb-5">
+    <button class="btn btn-primary" @onclick="SaveAll">Save settings</button>
+    @if (!string.IsNullOrEmpty(Cfg.StatusMessage))
+    {
+        <span class="text-secondary small">@Cfg.StatusMessage</span>
+    }
+</div>
+
+@code {
+    // Blazor's built-in @bind converters don't cover byte/sbyte, so numeric byte
+    // settings are surfaced through int wrappers.
+    private int Similarity
+    {
+        get => Cfg.S.Similarity;
+        set => Cfg.S.Similarity = (byte)Math.Clamp(value, 0, 100);
+    }
+
+    private int SearchEngineValue
+    {
+        get => Cfg.S.SearchEngine;
+        set => Cfg.S.SearchEngine = (byte)value;
+    }
+
+    private int RetryMethodValue
+    {
+        get => Cfg.S.RetryMethod;
+        set => Cfg.S.RetryMethod = (byte)value;
+    }
+
+    private int PreferredFormat
+    {
+        get => Cfg.S.BetterImageRules_PreferedFileFormat;
+        set => Cfg.S.BetterImageRules_PreferedFileFormat = (byte)value;
+    }
+
+    private int WidthOp
+    {
+        get => Cfg.S.BetterImageRules_WidthComparisonOperator;
+        set => Cfg.S.BetterImageRules_WidthComparisonOperator = (byte)value;
+    }
+
+    private int HeightOp
+    {
+        get => Cfg.S.BetterImageRules_HeightComparisonOperator;
+        set => Cfg.S.BetterImageRules_HeightComparisonOperator = (byte)value;
+    }
+
+    private int SizeOp
+    {
+        get => Cfg.S.BetterImageRules_SizeComparisonOperator;
+        set => Cfg.S.BetterImageRules_SizeComparisonOperator = (byte)value;
+    }
+
+    private RenderFragment ComparisonOptions() => builder =>
+    {
+        int seq = 0;
+        foreach (var op in System.Enum.GetValues<HEnum.ComparisonOperator>())
+        {
+            builder.OpenElement(seq++, "option");
+            builder.AddAttribute(seq++, "value", ((int)op).ToString());
+            builder.AddContent(seq++, ComparisonLabel(op));
+            builder.CloseElement();
+        }
+    };
+
+    private static string ComparisonLabel(HEnum.ComparisonOperator op) => op switch
+    {
+        HEnum.ComparisonOperator.None => "(ignored)",
+        HEnum.ComparisonOperator.LessThan => "less than yours",
+        HEnum.ComparisonOperator.GreaterThan => "greater than yours",
+        HEnum.ComparisonOperator.Equal => "equal to yours",
+        HEnum.ComparisonOperator.LessOrEqualThan => "less than or equal to yours",
+        HEnum.ComparisonOperator.GreaterOrEqualThan => "greater than or equal to yours",
+        _ => op.ToString(),
+    };
+
+    private static string RetryLabel(Hatate.RetryMethod m) => m switch
+    {
+        Hatate.RetryMethod.DontRetry => "Don't retry",
+        Hatate.RetryMethod.SameEngine => "Retry with the same engine",
+        Hatate.RetryMethod.OtherEngine => "Retry with the other engine",
+        _ => m.ToString(),
+    };
+
+    private void SaveAll() => Cfg.Save();
+
+    private async Task TestConnection() => await Cfg.TestConnectionAsync();
+}
