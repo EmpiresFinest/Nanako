@@ -67,6 +67,18 @@ public sealed class SearchSession
     /// <summary>Images the search engine rate-limited (searched inconclusively; retryable).</summary>
     public int RateLimitedCount => this.results.Count(r => r.RateLimited);
 
+    // Progress of the current/last search run (the set of images being processed).
+    private List<Result>? activeScope;
+
+    /// <summary>Total images in the current search run.</summary>
+    public int SearchTotal => this.activeScope?.Count ?? 0;
+
+    /// <summary>How many images in the current run have finished (searched or rate-limited).</summary>
+    public int SearchDone => this.activeScope?.Count(r => r.Searched || r.RateLimited) ?? 0;
+
+    /// <summary>Percent complete for the current run (0-100).</summary>
+    public int SearchPercent => this.SearchTotal == 0 ? 0 : (int)(100.0 * this.SearchDone / this.SearchTotal);
+
     /// <summary>The result currently open in the review detail pane.</summary>
     public Result? Selected { get; private set; }
     public int SelectedIndex => this.Selected is null ? -1 : this.results.IndexOf(this.Selected);
@@ -274,6 +286,7 @@ public sealed class SearchSession
 
         this.IsSearching = true;
         this.search.EnableHydrusWriteback = false; // review UI + send actions come later
+        this.activeScope = this.results.ToList();
         this.cts = new CancellationTokenSource();
         this.RaiseChanged();
 
@@ -294,6 +307,28 @@ public sealed class SearchSession
     {
         this.cts?.Cancel();
         this.Status = "Stopping...";
+        this.RaiseChanged();
+    }
+
+    /// <summary>
+    /// Empty the queue and all derived state (selection, checks, sent/progress
+    /// tracking). Ignored while a search or send is in flight.
+    /// </summary>
+    public void ClearResults()
+    {
+        if (this.IsSearching || this.IsQuerying || this.IsSending)
+        {
+            return;
+        }
+
+        this.results.Clear();
+        this.checkedResults.Clear();
+        this.sent.Clear();
+        this.activeScope = null;
+        this.Selected = null;
+        this.Found = 0;
+        this.NotFound = 0;
+        this.Status = "Cleared.";
         this.RaiseChanged();
     }
 
@@ -354,6 +389,7 @@ public sealed class SearchSession
 
         this.IsSearching = true;
         this.search.EnableHydrusWriteback = false;
+        this.activeScope = scope;
         this.cts = new CancellationTokenSource();
         this.RaiseChanged();
 
@@ -392,6 +428,7 @@ public sealed class SearchSession
 
         this.IsSearching = true;
         this.search.EnableHydrusWriteback = false;
+        this.activeScope = scope;
         this.cts = new CancellationTokenSource();
         this.RaiseChanged();
 

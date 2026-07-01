@@ -82,6 +82,7 @@
                 {
                     <button class="btn btn-warning" @onclick="() => Session.StopSearch()">Stop</button>
                 }
+                <button class="btn btn-outline-secondary" @onclick="() => Session.ClearResults()" disabled="@(Busy || Session.Results.Count == 0)">Clear results</button>
             </div>
         </div>
     </div>
@@ -109,6 +110,19 @@
         </div>
     </div>
 </div>
+
+@if (Session.IsSearching && Session.SearchTotal > 0)
+{
+    <div class="mb-3">
+        <div class="d-flex justify-content-between small text-secondary mb-1">
+            <span>Searching @(Session.SearchDone) of @Session.SearchTotal…</span>
+            <span>@Session.SearchPercent%</span>
+        </div>
+        <div class="progress" role="progressbar" aria-valuenow="@Session.SearchPercent" aria-valuemin="0" aria-valuemax="100" style="height:0.75rem;">
+            <div class="progress-bar progress-bar-striped progress-bar-animated" style="width:@(Session.SearchPercent)%;"></div>
+        </div>
+    </div>
+}
 
 @if (Session.Results.Count > 0)
 {

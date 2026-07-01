@@ -14,29 +14,37 @@ namespace Hatate
 			Enum.ComparisonOperator sizeOperator = Enum.ComparisonOperator.None
 		)
 		{
-			sbyte score = 0;
+			// Dominance rule: this image (the remote match) counts as "better" only if
+			// it wins on at least one enabled criterion AND is not worse on any of them.
+			// This avoids treating e.g. a larger-but-more-compressed image as an upgrade.
+			// A criterion is skipped when its operator is None or the value is unknown.
+			bool anyBetter = false;
+			bool anyWorse = false;
 
 			if (preferedFormat != Enum.ImageFileFormat.Unknown && this.Format != Enum.ImageFileFormat.Unknown) {
 				if (this.Format == preferedFormat && other.Format != preferedFormat) {
-					score++;
+					anyBetter = true;
 				} else if (this.Format != preferedFormat && other.Format == preferedFormat) {
-					score--;
+					anyWorse = true;
 				}
 			}
 
-			if (widthOperator != Enum.ComparisonOperator.None && this.Width > 0) {
-				score += this.Compare(this.Width, other.Width, widthOperator);
+			if (widthOperator != Enum.ComparisonOperator.None && this.Width > 0 && other.Width > 0) {
+				sbyte c = this.Compare(this.Width, other.Width, widthOperator);
+				if (c > 0) { anyBetter = true; } else if (c < 0) { anyWorse = true; }
 			}
 
-			if (heightOperator != Enum.ComparisonOperator.None && this.Height > 0) {
-				score += this.Compare(this.Height, other.Height, heightOperator);
+			if (heightOperator != Enum.ComparisonOperator.None && this.Height > 0 && other.Height > 0) {
+				sbyte c = this.Compare(this.Height, other.Height, heightOperator);
+				if (c > 0) { anyBetter = true; } else if (c < 0) { anyWorse = true; }
 			}
 
-			if (sizeOperator != Enum.ComparisonOperator.None && this.SizeInBytes > 0) {
-				score += this.Compare(this.SizeInBytes, other.SizeInBytes, sizeOperator);
+			if (sizeOperator != Enum.ComparisonOperator.None && this.SizeInBytes > 0 && other.SizeInBytes > 0) {
+				sbyte c = this.Compare(this.SizeInBytes, other.SizeInBytes, sizeOperator);
+				if (c > 0) { anyBetter = true; } else if (c < 0) { anyWorse = true; }
 			}
 
-			return score > 0;
+			return anyBetter && !anyWorse;
 		}
 
 		/*
