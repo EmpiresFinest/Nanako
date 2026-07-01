@@ -6,6 +6,9 @@
 # dotenv files
 .env
 
+# Local dev runtime state (holds the Hydrus API key in settings.json + thumbnails) — never commit
+.localdev/
+
 # User-specific files
 *.rsuser
 *.suo

@@ -1,4 +1,5 @@
 using Hatate;
+using Hatate.Enum;
 using Newtonsoft.Json.Linq;
 using Options = Hatate.Properties.Settings;
 
@@ -53,6 +54,13 @@ public sealed class SearchSession
     public int Found { get; private set; }
     public int NotFound { get; private set; }
 
+    /// <summary>The result currently open in the review detail pane.</summary>
+    public Result? Selected { get; private set; }
+    public int SelectedIndex => this.Selected is null ? -1 : this.results.IndexOf(this.Selected);
+
+    /// <summary>True while a booru re-parse (match switch) is in flight.</summary>
+    public bool IsReselecting { get; private set; }
+
     /// <summary>Last known Hydrus reachability, refreshed by <see cref="CheckHydrusAsync"/>.</summary>
     public bool? HydrusReachable { get; private set; }
     public string HydrusHost => Options.Default.HydrusApiHost;
@@ -85,6 +93,7 @@ public sealed class SearchSession
 
         this.IsQuerying = true;
         this.results.Clear();
+        this.Selected = null;
         this.Found = 0;
         this.NotFound = 0;
         this.Status = "Querying Hydrus...";
@@ -191,6 +200,79 @@ public sealed class SearchSession
     {
         this.cts?.Cancel();
         this.Status = "Stopping...";
+        this.RaiseChanged();
+    }
+
+    /*
+    ============================================
+    Review (selection + tag editing)
+    ============================================
+    */
+
+    /// <summary>Open a result in the review detail pane.</summary>
+    public void Select(Result? result)
+    {
+        this.Selected = result;
+        this.RaiseChanged();
+    }
+
+    /// <summary>Switch the selected result to a different candidate match (re-parses the booru).</summary>
+    public async Task SelectMatchAsync(Match match)
+    {
+        if (this.Selected is null || this.IsReselecting)
+        {
+            return;
+        }
+
+        this.IsReselecting = true;
+        this.Status = "Fetching tags for the selected match...";
+        this.RaiseChanged();
+
+        try
+        {
+            await this.search.SelectMatchAsync(this.Selected, match);
+            this.Status = "Match updated.";
+        }
+        finally
+        {
+            this.IsReselecting = false;
+            this.RaiseChanged();
+        }
+    }
+
+    /// <summary>Remove a tag from the selected result (won't be sent to Hydrus).</summary>
+    public void RemoveTag(Tag tag)
+    {
+        this.Selected?.Tags.Remove(tag);
+        this.RaiseChanged();
+    }
+
+    /// <summary>Move a tag from the active list into the result's ignored list.</summary>
+    public void IgnoreTag(Tag tag)
+    {
+        if (this.Selected is null)
+        {
+            return;
+        }
+
+        this.Selected.Tags.Remove(tag);
+        if (!this.Selected.Ignoreds.Contains(tag))
+        {
+            this.Selected.Ignoreds.Add(tag);
+        }
+        this.RaiseChanged();
+    }
+
+    /// <summary>Add a user tag (e.g. "character:foo" or a bare tag) to the selected result.</summary>
+    public void AddUserTag(string value)
+    {
+        if (this.Selected is null || string.IsNullOrWhiteSpace(value))
+        {
+            return;
+        }
+
+        var tag = new Tag(value.Trim(), true) { Source = TagSource.User };
+        this.Selected.AddTag(tag);
         this.RaiseChanged();
     }
 

@@ -146,6 +146,34 @@ namespace Hatate
 			await this.SearchOne(result, searchEngine, false);
 		}
 
+		/// <summary>
+		/// Switch a result to a different candidate match (the user picking another
+		/// entry from the match list). Mirrors the desktop combobox handler: set the
+		/// match, clear warnings, re-parse the booru page for tags, then re-port the
+		/// match/Hatate tags. Runs off the caller's thread since booru parsing does
+		/// network I/O.
+		/// </summary>
+		public Task SelectMatchAsync(Result result, Match match)
+		{
+			return Task.Run(() => this.SelectMatch(result, match));
+		}
+
+		private void SelectMatch(Result result, Match match)
+		{
+			if (result == null || match == null || match == result.Match) {
+				return;
+			}
+
+			result.Match = match;
+			result.ClearWarnings();
+
+			if (Options.Default.ParseTags) {
+				this.ParseBooruPage(result);
+			}
+
+			this.PortTagsOfMatchToResult(result);
+		}
+
 		/// <summary>Reload the ignored-tags list from disk.</summary>
 		public void LoadIgnoredTags()
 		{

@@ -1,0 +1,204 @@
+@inject SearchSession Session
+
+@if (Session.Selected is null)
+{
+    <div class="text-secondary p-4 text-center">Select an image on the left to review it.</div>
+}
+else
+{
+    var r = Session.Selected;
+    var idx = Session.SelectedIndex;
+
+    <div class="d-flex align-items-center justify-content-between mb-2">
+        <h5 class="mb-0">Image @(idx + 1) <small class="text-secondary">@Short(r.Local?.Hash)</small></h5>
+        <div>
+            @if (r.Searched && r.Found)
+            {
+                <span class="badge bg-success">found</span>
+            }
+            else if (r.Searched)
+            {
+                <span class="badge bg-dark">not found</span>
+            }
+            else
+            {
+                <span class="badge bg-secondary">not searched</span>
+            }
+        </div>
+    </div>
+
+    @if (r.HasWarnings)
+    {
+        <div class="alert alert-warning py-1 px-2 small">@r.Tooltip</div>
+    }
+
+    <div class="row g-2 mb-3">
+        <div class="col-6">
+            <div class="border border-3 rounded p-1 h-100" style="border-color:@LocalBorder !important;">
+                <div class="small text-secondary mb-1">Your copy (Hydrus) @BetterTag(!r.IsRemoteBetterThanLocal)</div>
+                @if (idx >= 0)
+                {
+                    <img src="/img/local/@idx" class="img-fluid rounded" style="max-height:340px;" alt="local" />
+                }
+                <div class="small mt-1">@(r.Local?.Width)x@(r.Local?.Height) · @Bytes(r.Local?.SizeInBytes) · @r.Local?.Format</div>
+            </div>
+        </div>
+        <div class="col-6">
+            <div class="border border-3 rounded p-1 h-100" style="border-color:@RemoteBorder !important;">
+                <div class="small text-secondary mb-1">
+                    Match @BetterTag(r.IsRemoteBetterThanLocal)
+                    @if (r.HasMatch && r.Unavailable)
+                    {
+                        <span class="badge bg-danger ms-1">DELETED</span>
+                    }
+                    else if (r.HasMatch && r.Pages > 1)
+                    {
+                        <span class="badge bg-secondary ms-1">@r.Pages pages</span>
+                    }
+                </div>
+                @if (r.HasMatch && !string.IsNullOrEmpty(r.PreviewUrl))
+                {
+                    <img src="@r.PreviewUrl" class="img-fluid rounded" style="max-height:340px;" alt="match" referrerpolicy="no-referrer" />
+                }
+                else
+                {
+                    <div class="text-secondary small py-5 text-center">No match image</div>
+                }
+                @if (r.HasMatch)
+                {
+                    <div class="small mt-1">@r.Source · @(r.Remote?.Width)x@(r.Remote?.Height) · @Bytes(r.Remote?.SizeInBytes) · @r.Remote?.Format</div>
+                }
+            </div>
+        </div>
+    </div>
+
+    @* Match selector *@
+    <div class="mb-3">
+        <label class="form-label small mb-1">Match (@(r.HasMatches ? r.Matches.Count : 0) candidates)</label>
+        @if (r.HasMatches)
+        {
+            <select class="form-select form-select-sm" @onchange="OnMatchChanged" disabled="@Session.IsReselecting">
+                @if (!r.HasMatch)
+                {
+                    <option value="-1" selected>— pick a match —</option>
+                }
+                @for (int m = 0; m < r.Matches.Count; m++)
+                {
+                    var match = r.Matches[m];
+                    <option value="@m" selected="@(match == r.Match)">@match.ComboBoxLabel</option>
+                }
+            </select>
+            @if (r.HasMatch)
+            {
+                <div class="small mt-1"><a href="@r.Url" target="_blank" rel="noopener noreferrer">@r.Url</a></div>
+            }
+        }
+        else
+        {
+            <div class="text-secondary small">No matches.</div>
+        }
+    </div>
+
+    @* Plan *@
+    @if (r.HasMatch)
+    {
+        <div class="alert @(r.IsRemoteBetterThanLocal ? "alert-info" : "alert-success") py-2 px-3 small mb-3">
+            @if (r.IsRemoteBetterThanLocal)
+            {
+                <strong>Case 2 — remote is better.</strong>
+                @: Would send the URL only so Hydrus re-downloads and tags it itself.
+            }
+            else
+            {
+                <strong>Case 1 — your copy is as good or better.</strong>
+                @: Would add the tags below and associate the source URL to your existing file (never imports).
+            }
+        </div>
+    }
+
+    @* Tags *@
+    <div class="mb-2 d-flex align-items-center justify-content-between">
+        <strong>Tags (@r.CountNonHiddenTags)</strong>
+    </div>
+    <div class="d-flex flex-wrap gap-1 mb-2">
+        @foreach (var tag in r.NonHiddenTags)
+        {
+            <span class="badge d-inline-flex align-items-center" style="background-color:@tag.ColorHex;color:#111;">
+                @tag.Namespaced
+                <button type="button" class="btn-close btn-close-sm ms-1" style="font-size:.55rem;" title="remove" @onclick="() => Session.RemoveTag(tag)"></button>
+                <button type="button" class="btn btn-link p-0 ms-1 text-dark" style="font-size:.65rem;line-height:1;" title="ignore" @onclick="() => Session.IgnoreTag(tag)">🚫</button>
+            </span>
+        }
+        @if (r.CountNonHiddenTags == 0)
+        {
+            <span class="text-secondary small">No tags.</span>
+        }
+    </div>
+
+    <div class="input-group input-group-sm mb-3" style="max-width:420px;">
+        <input class="form-control" placeholder="add tag (e.g. character:foo)" @bind="newTag" @onkeydown="OnTagKey" />
+        <button class="btn btn-outline-secondary" @onclick="AddTag">Add</button>
+    </div>
+
+    @if (r.Ignoreds.Count > 0)
+    {
+        <details class="mb-2">
+            <summary class="text-secondary small">Ignored (@r.Ignoreds.Count)</summary>
+            <div class="d-flex flex-wrap gap-1 mt-1">
+                @foreach (var tag in r.Ignoreds)
+                {
+                    <span class="badge bg-light text-dark border">@tag.Namespaced</span>
+                }
+            </div>
+        </details>
+    }
+}
+
+@code {
+    private string newTag = string.Empty;
+
+    private string LocalBorder => Session.Selected?.IsRemoteBetterThanLocal == true ? "#cccc00" : "#00cc00";
+    private string RemoteBorder => Session.Selected?.IsRemoteBetterThanLocal == true ? "#00cc00" : "#cccc00";
+
+    private async Task OnMatchChanged(ChangeEventArgs e)
+    {
+        if (Session.Selected is null || !int.TryParse(e.Value?.ToString(), out int m) || m < 0)
+        {
+            return;
+        }
+        if (m < Session.Selected.Matches.Count)
+        {
+            await Session.SelectMatchAsync(Session.Selected.Matches[m]);
+        }
+    }
+
+    private void AddTag()
+    {
+        if (!string.IsNullOrWhiteSpace(newTag))
+        {
+            Session.AddUserTag(newTag);
+            newTag = string.Empty;
+        }
+    }
+
+    private void OnTagKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            AddTag();
+        }
+    }
+
+    private static string BetterTag(bool isBetter) => isBetter ? "✓ better" : "";
+    private static string Short(string? s) => string.IsNullOrEmpty(s) ? "" : (s.Length > 12 ? s.Substring(0, 12) : s);
+
+    private static string Bytes(long? b)
+    {
+        if (b is null or 0) return "?";
+        double v = b.Value;
+        string[] u = { "B", "KB", "MB", "GB" };
+        int i = 0;
+        while (v >= 1024 && i < u.Length - 1) { v /= 1024; i++; }
+        return $"{v:0.#} {u[i]}";
+    }
+}

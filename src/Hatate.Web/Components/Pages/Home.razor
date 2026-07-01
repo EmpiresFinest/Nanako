@@ -77,61 +77,33 @@
 
 @if (Session.Results.Count > 0)
 {
-    <div class="table-responsive">
-        <table class="table table-sm align-middle">
-            <thead>
-                <tr>
-                    <th>#</th>
-                    <th>Local image</th>
-                    <th>Status</th>
-                    <th>Match</th>
-                    <th>Tags</th>
-                    <th>Plan</th>
-                </tr>
-            </thead>
-            <tbody>
+    <div class="row g-3">
+        <div class="col-md-4">
+            <div class="list-group" style="max-height:70vh;overflow-y:auto;">
                 @{ int i = 0; }
                 @foreach (var r in Session.Results)
                 {
+                    var index = i;
                     i++;
-                    <tr>
-                        <td>@i</td>
-                        <td>
-                            <div>@(r.Local?.Width)x@(r.Local?.Height)</div>
-                            <small class="text-secondary">@r.Local?.Format</small>
-                        </td>
-                        <td>@StatusBadge(r)</td>
-                        <td>
-                            @if (r.HasMatch && r.Match is not null)
-                            {
-                                <div>@r.Source <span class="text-secondary">@r.Match.Similarity%</span></div>
-                                <small><a href="@r.Url" target="_blank" rel="noopener">@r.Url</a></small>
-                                @if (r.Unavailable)
-                                {
-                                    <span class="badge bg-warning text-dark ms-1">unavailable</span>
-                                }
-                            }
-                            else
-                            {
-                                <span class="text-secondary">—</span>
-                            }
-                        </td>
-                        <td>
-                            @{ var tagCount = r.HasMatch ? r.NonHiddenTags.Count() : 0; }
-                            @if (tagCount > 0)
-                            {
-                                <span class="badge bg-light text-dark">@tagCount tags</span>
-                            }
-                            else
-                            {
-                                <span class="text-secondary">—</span>
-                            }
-                        </td>
-                        <td>@PlanText(r)</td>
-                    </tr>
+                    <button type="button"
+                            class="list-group-item list-group-item-action d-flex align-items-center justify-content-between @(r == Session.Selected ? "active" : "")"
+                            @onclick="() => Session.Select(r)">
+                        <span>
+                            <span class="me-2">@(index + 1)</span>
+                            <span class="@(r == Session.Selected ? "" : "text-secondary")">@(r.Local?.Width)x@(r.Local?.Height) @r.Local?.Format</span>
+                        </span>
+                        <span>@StatusBadge(r)</span>
+                    </button>
                 }
-            </tbody>
-        </table>
+            </div>
+        </div>
+        <div class="col-md-8">
+            <div class="card">
+                <div class="card-body">
+                    <ResultDetail />
+                </div>
+            </div>
+        </div>
     </div>
 }
 
@@ -179,21 +151,6 @@
             return new MarkupString("<span class=\"badge bg-success\">found</span>");
         }
         return new MarkupString("<span class=\"badge bg-dark\">not found</span>");
-    }
-
-    private static string PlanText(Result r)
-    {
-        if (!r.Searched || !r.HasMatch)
-        {
-            return "—";
-        }
-        if (r.IsRemoteBetterThanLocal)
-        {
-            return r.Unavailable
-                ? "Case 2 (remote better) — but source unavailable, would skip"
-                : "Case 2 — would send URL only (Hydrus re-downloads)";
-        }
-        return "Case 1 — would add tags + associate URL to existing file";
     }
 
     public void Dispose()
