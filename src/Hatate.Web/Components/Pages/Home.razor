@@ -77,6 +77,17 @@
 
 @if (Session.Results.Count > 0)
 {
+    <div class="card mb-3">
+        <div class="card-body py-2">
+            <div class="input-group input-group-sm" style="max-width:560px;">
+                <span class="input-group-text">Bulk tag (all @Session.Results.Count)</span>
+                <input class="form-control" placeholder="e.g. meta:to-review" @bind="bulkTag" @onkeydown="OnBulkKey" />
+                <button class="btn btn-outline-success" @onclick="AddBulk" disabled="@Busy">Add to all</button>
+                <button class="btn btn-outline-danger" @onclick="RemoveBulk" disabled="@Busy">Remove from all</button>
+            </div>
+        </div>
+    </div>
+
     <div class="row g-3">
         <div class="col-md-4">
             <div class="list-group" style="max-height:70vh;overflow-y:auto;">
@@ -135,6 +146,34 @@
     }
 
     private async Task StartSearch() => await Session.StartSearchAsync();
+
+    private string bulkTag = string.Empty;
+
+    private void AddBulk()
+    {
+        if (!string.IsNullOrWhiteSpace(bulkTag))
+        {
+            Session.AddTagToAll(bulkTag);
+            bulkTag = string.Empty;
+        }
+    }
+
+    private void RemoveBulk()
+    {
+        if (!string.IsNullOrWhiteSpace(bulkTag))
+        {
+            Session.RemoveTagFromAll(bulkTag);
+            bulkTag = string.Empty;
+        }
+    }
+
+    private void OnBulkKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            AddBulk();
+        }
+    }
 
     private static MarkupString StatusBadge(Result r)
     {

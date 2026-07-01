@@ -1,4 +1,5 @@
 @inject SearchSession Session
+@implements IDisposable
 
 @if (Session.Selected is null)
 {
@@ -31,6 +32,26 @@ else
     {
         <div class="alert alert-warning py-1 px-2 small">@r.Tooltip</div>
     }
+
+    @* Actions toolbar *@
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        <div class="btn-group btn-group-sm" role="group">
+            <button class="btn btn-outline-primary" @onclick="() => ReSearch(Hatate.Enum.SearchEngine.IQDB)" disabled="@Session.IsSearchingSelected">
+                @(Session.IsSearchingSelected ? "Searching..." : "Re-search: IQDB")
+            </button>
+            <button class="btn btn-outline-primary" @onclick="() => ReSearch(Hatate.Enum.SearchEngine.SauceNAO)" disabled="@Session.IsSearchingSelected">
+                Re-search: SauceNAO
+            </button>
+        </div>
+        @if (r.HasMatch && !string.IsNullOrEmpty(r.Url))
+        {
+            <a class="btn btn-sm btn-outline-secondary" href="@r.Url" target="_blank" rel="noopener noreferrer">Open booru page ↗</a>
+        }
+        @if (r.HasMatch && r.Match is not null && !string.IsNullOrEmpty(r.Match.SourceUrl))
+        {
+            <a class="btn btn-sm btn-outline-secondary" href="@r.Match.SourceUrl" target="_blank" rel="noopener noreferrer">Open source ↗</a>
+        }
+    </div>
 
     <div class="row g-2 mb-3">
         <div class="col-6">
@@ -156,6 +177,26 @@ else
 
 @code {
     private string newTag = string.Empty;
+
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnChanged;
+    }
+
+    private async void OnChanged()
+    {
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task ReSearch(Hatate.Enum.SearchEngine engine)
+    {
+        await Session.SearchSelectedAsync(engine);
+    }
+
+    public void Dispose()
+    {
+        Session.Changed -= OnChanged;
+    }
 
     private string LocalBorder => Session.Selected?.IsRemoteBetterThanLocal == true ? "#cccc00" : "#00cc00";
     private string RemoteBorder => Session.Selected?.IsRemoteBetterThanLocal == true ? "#00cc00" : "#cccc00";

@@ -147,6 +147,16 @@ namespace Hatate
 		}
 
 		/// <summary>
+		/// Search a single result with exactly one engine and no fallback retry to
+		/// the other engine (used by the "re-search this image with IQDB/SauceNAO"
+		/// buttons). Passing isRetry:true short-circuits the retry branch.
+		/// </summary>
+		public async Task SearchOnceAsync(Result result, Enum.SearchEngine searchEngine)
+		{
+			await this.SearchOne(result, searchEngine, true);
+		}
+
+		/// <summary>
 		/// Switch a result to a different candidate match (the user picking another
 		/// entry from the match list). Mirrors the desktop combobox handler: set the
 		/// match, clear warnings, re-parse the booru page for tags, then re-port the

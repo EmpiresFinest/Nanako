@@ -61,6 +61,9 @@ public sealed class SearchSession
     /// <summary>True while a booru re-parse (match switch) is in flight.</summary>
     public bool IsReselecting { get; private set; }
 
+    /// <summary>True while re-searching the selected image with a chosen engine.</summary>
+    public bool IsSearchingSelected { get; private set; }
+
     /// <summary>Last known Hydrus reachability, refreshed by <see cref="CheckHydrusAsync"/>.</summary>
     public bool? HydrusReachable { get; private set; }
     public string HydrusHost => Options.Default.HydrusApiHost;
@@ -216,6 +219,30 @@ public sealed class SearchSession
         this.RaiseChanged();
     }
 
+    /// <summary>Re-search the selected image with one engine only (no retry fallback).</summary>
+    public async Task SearchSelectedAsync(SearchEngine engine)
+    {
+        if (this.Selected is null || this.IsSearchingSelected || this.IsSearching)
+        {
+            return;
+        }
+
+        this.IsSearchingSelected = true;
+        this.Status = $"Searching selected image with {engine}...";
+        this.RaiseChanged();
+
+        try
+        {
+            await this.search.SearchOnceAsync(this.Selected, engine);
+            this.Status = this.Selected.Found ? "Match found." : "No match found.";
+        }
+        finally
+        {
+            this.IsSearchingSelected = false;
+            this.RaiseChanged();
+        }
+    }
+
     /// <summary>Switch the selected result to a different candidate match (re-parses the booru).</summary>
     public async Task SelectMatchAsync(Match match)
     {
@@ -271,8 +298,39 @@ public sealed class SearchSession
             return;
         }
 
-        var tag = new Tag(value.Trim(), true) { Source = TagSource.User };
-        this.Selected.AddTag(tag);
+        this.Selected.AddTag(new Tag(value.Trim(), true) { Source = TagSource.User });
+        this.RaiseChanged();
+    }
+
+    /// <summary>Add a user tag to every loaded image.</summary>
+    public void AddTagToAll(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return;
+        }
+
+        string v = value.Trim();
+        foreach (Result r in this.results)
+        {
+            r.AddTag(new Tag(v, true) { Source = TagSource.User });
+        }
+        this.RaiseChanged();
+    }
+
+    /// <summary>Remove a tag (matched by its namespaced form) from every loaded image.</summary>
+    public void RemoveTagFromAll(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return;
+        }
+
+        string v = value.Trim();
+        foreach (Result r in this.results)
+        {
+            r.Tags.RemoveAll(t => t.Namespaced == v);
+        }
         this.RaiseChanged();
     }
 
