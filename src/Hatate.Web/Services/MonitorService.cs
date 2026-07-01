@@ -1,0 +1,277 @@
+using Hatate;
+using Newtonsoft.Json.Linq;
+using Microsoft.Extensions.Hosting;
+using Options = Hatate.Properties.Settings;
+
+namespace Hatate.Web.Services;
+
+/// <summary>
+/// Background inbox monitor (the "master switch" automation). On a schedule it finds
+/// inbox files with NO tags and NO URLs, tags each "processing", searches it, and sends
+/// the result to Hydrus (found/not-found + Case 1/2), then reconciles Case-2 duplicates.
+///
+/// It runs headlessly and independently of the interactive dashboard — and the manual
+/// dashboard flow works whether or not this is enabled. Two safety gates, both persisted:
+/// <c>MonitorEnabled</c> (off by default) and <c>MonitorDryRun</c> (on by default — detect
+/// + search but write nothing, so the first runs can be observed).
+/// </summary>
+public sealed class MonitorService : BackgroundService
+{
+    private readonly SearchService search = new();
+    private readonly CaseTwoReconciler reconciler;
+
+    private readonly object logGate = new();
+    private readonly LinkedList<string> log = new();
+
+    private volatile bool runNowRequested;
+    private DateTime nextRunUtc;
+
+    public MonitorService(CaseTwoReconciler reconciler)
+    {
+        this.reconciler = reconciler;
+    }
+
+    public event Action? Changed;
+
+    public bool IsRunning { get; private set; }
+    public DateTime? LastRunUtc { get; private set; }
+    public string LastRunSummary { get; private set; } = "Has not run yet.";
+
+    public bool Enabled => Options.Default.MonitorEnabled;
+    public bool DryRun => Options.Default.MonitorDryRun;
+    public int IntervalMinutes => Math.Max(1, Options.Default.MonitorIntervalMinutes);
+    public DateTime? NextRunUtc => this.Enabled ? this.nextRunUtc : null;
+
+    public IReadOnlyCollection<string> Log
+    {
+        get { lock (this.logGate) { return this.log.ToArray(); } }
+    }
+
+    /// <summary>Ask the monitor to run a pass as soon as possible (within a tick).</summary>
+    public void RequestRunNow()
+    {
+        this.runNowRequested = true;
+        this.RaiseChanged();
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        this.nextRunUtc = DateTime.UtcNow.AddMinutes(this.IntervalMinutes);
+
+        // Let the app finish starting before the first possible run.
+        try { await Task.Delay(TimeSpan.FromSeconds(8), stoppingToken); }
+        catch (TaskCanceledException) { return; }
+
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                bool due = this.Enabled && DateTime.UtcNow >= this.nextRunUtc;
+
+                if (this.runNowRequested || due)
+                {
+                    this.runNowRequested = false;
+                    await this.RunPassAsync(stoppingToken);
+                    this.nextRunUtc = DateTime.UtcNow.AddMinutes(this.IntervalMinutes);
+                }
+            }
+            catch (Exception ex)
+            {
+                this.AddLog("Monitor loop error: " + ex.Message);
+            }
+
+            try { await timer.WaitForNextTickAsync(stoppingToken); }
+            catch (OperationCanceledException) { break; }
+        }
+    }
+
+    /// <summary>
+    /// Run a single pass. Honors the dry-run flag (searches but writes nothing). Guarded so
+    /// it never overlaps itself.
+    /// </summary>
+    public async Task RunPassAsync(CancellationToken ct = default)
+    {
+        if (this.IsRunning)
+        {
+            return;
+        }
+
+        this.IsRunning = true;
+        this.RaiseChanged();
+
+        bool dry = this.DryRun;
+        string processingTag = (Options.Default.ProcessingTag ?? string.Empty).Trim();
+
+        int searched = 0, found = 0, notfound = 0, sent = 0, rateLimited = 0;
+
+        try
+        {
+            this.AddLog(dry ? "Pass started (DRY-RUN — nothing will be written)." : "Pass started (LIVE).");
+            App.hydrusApi.ResetUnreachableFlag();
+
+            JArray? ids = await App.hydrusApi.SearchFiles(
+                new[] { "system:number of tags = 0", "system:number of urls = 0" },
+                inbox: true, archive: false);
+
+            if (ids is null || App.hydrusApi.Unreachable)
+            {
+                this.AddLog("Could not query Hydrus for candidates.");
+                this.LastRunSummary = "Query failed.";
+                return;
+            }
+
+            if (ids.Count == 0)
+            {
+                this.AddLog("No new inbox files (0 tags + 0 URLs).");
+                this.LastRunSummary = "No candidates.";
+                return;
+            }
+
+            int batch = Math.Max(1, Options.Default.MonitorBatchSize);
+            JArray take = ids.Count > batch ? new JArray(ids.Take(batch)) : ids;
+            this.AddLog($"{ids.Count} candidate(s); processing {take.Count} this pass.");
+
+            JArray? metas = await App.hydrusApi.GetFilesMetadata(take);
+
+            if (metas is null || App.hydrusApi.Unreachable)
+            {
+                this.AddLog("Failed to load candidate metadata.");
+                this.LastRunSummary = "Metadata load failed.";
+                return;
+            }
+
+            foreach (JToken token in metas)
+            {
+                if (ct.IsCancellationRequested || App.hydrusApi.Unreachable)
+                {
+                    break;
+                }
+
+                var meta = new HydrusMetadata(token);
+
+                if (!meta.IsImage)
+                {
+                    continue;
+                }
+
+                string thumbPath = await App.hydrusApi.DownloadThumbnailAsync(meta, App.ThumbsDirPath);
+                var result = new Result(thumbPath);
+                result.SetHydrusMetadata(meta);
+
+                // Stamp as "processing" so an interrupted pass leaves a visible marker.
+                if (!dry && processingTag.Length > 0)
+                {
+                    await App.hydrusApi.AddTagsForFile(result.Local.Hash, new[] { processingTag });
+                }
+
+                await this.search.SearchAsync(result, this.search.SearchEngine);
+                searched++;
+
+                if (result.RateLimited)
+                {
+                    rateLimited++;
+                    // Undo the processing tag so this file returns to the 0-tag candidate
+                    // pool and gets retried on a later pass.
+                    if (!dry && processingTag.Length > 0)
+                    {
+                        await App.hydrusApi.RemoveTagsForFile(result.Local.Hash, new[] { processingTag });
+                    }
+                    continue;
+                }
+
+                if (result.Found) { found++; } else { notfound++; }
+
+                if (!dry)
+                {
+                    bool ok = await this.search.SendToHydrusAsync(result);
+
+                    if (ok)
+                    {
+                        sent++;
+
+                        if (Options.Default.SetOriginalAsDuplicate && result.HasMatch
+                            && result.IsRemoteBetterThanLocal && !result.Unavailable
+                            && !string.IsNullOrEmpty(result.Url))
+                        {
+                            this.reconciler.Record(result.Local.Hash, result.Url,
+                                $"{result.Local.Width}x{result.Local.Height} {result.Local.Format}");
+                        }
+                    }
+
+                    // Guarantee a terminal found/not-found tag so the file leaves the
+                    // 0-tag candidate pool and is never reprocessed. (Independent of the
+                    // AddFound/AddNotfound settings, which govern the manual flow.)
+                    string terminal = result.Found ? Options.Default.FoundTag : Options.Default.NotfoundTag;
+                    if (string.IsNullOrWhiteSpace(terminal))
+                    {
+                        terminal = result.Found ? "hatate:found" : "hatate:not found";
+                    }
+                    await App.hydrusApi.AddTagsForFile(result.Local.Hash, new[] { terminal.Trim() });
+                }
+
+                await this.PaceAsync(ct);
+            }
+
+            if (!dry)
+            {
+                string rec = await this.reconciler.ReconcileAsync(true);
+                this.AddLog(rec);
+            }
+
+            this.LastRunSummary = $"{searched} searched · {found} found · {notfound} not found · {sent} sent · {rateLimited} rate-limited"
+                + (dry ? " (dry-run — nothing written)" : string.Empty);
+            this.AddLog("Pass complete: " + this.LastRunSummary);
+        }
+        catch (Exception ex)
+        {
+            this.AddLog("Pass error: " + ex.Message);
+        }
+        finally
+        {
+            this.LastRunUtc = DateTime.UtcNow;
+            this.IsRunning = false;
+            this.RaiseChanged();
+        }
+    }
+
+    /// <summary>Pace between searches, mirroring the manual loop's delay/randomize settings.</summary>
+    private async Task PaceAsync(CancellationToken ct)
+    {
+        int delay = Options.Default.Delay;
+
+        if (delay <= 0)
+        {
+            return;
+        }
+
+        if (Options.Default.Randomize)
+        {
+            int half = delay / 2;
+            // Vary a little without Random (kept deterministic-ish): +/- up to half.
+            delay += (DateTime.UtcNow.Millisecond % (half * 2 + 1)) - half;
+        }
+
+        try { await Task.Delay(Math.Max(1, delay) * 1000, ct); }
+        catch (TaskCanceledException) { }
+    }
+
+    private void AddLog(string message)
+    {
+        string line = DateTime.Now.ToString("HH:mm:ss") + "  " + message;
+
+        lock (this.logGate)
+        {
+            this.log.AddFirst(line);
+            while (this.log.Count > 100)
+            {
+                this.log.RemoveLast();
+            }
+        }
+
+        this.RaiseChanged();
+    }
+
+    private void RaiseChanged() => this.Changed?.Invoke();
+}

@@ -181,6 +181,25 @@ namespace Hatate.Properties
 
 		#endregion
 
+		#region Inbox monitor
+
+		// Master switch for the background inbox monitor. When enabled it periodically
+		// picks up inbox files with no tags and no URLs, tags them "processing", searches
+		// them, and sends results (found/not-found + Case 1/2) to Hydrus automatically.
+		public bool MonitorEnabled { get; set; } = false;
+
+		// When true the monitor detects + searches candidates but writes NOTHING to Hydrus
+		// (logs what it would do). A safety default so the first enable can be observed.
+		public bool MonitorDryRun { get; set; } = true;
+
+		// How often (minutes) the monitor runs a pass.
+		public int MonitorIntervalMinutes { get; set; } = 15;
+
+		// Maximum candidate files processed per pass (paces load / API usage).
+		public int MonitorBatchSize { get; set; } = 25;
+
+		#endregion
+
 		#region Better-image rules
 
 		public byte BetterImageRules_PreferedFileFormat { get; set; } = 1;

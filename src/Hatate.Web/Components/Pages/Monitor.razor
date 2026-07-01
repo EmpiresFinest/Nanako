@@ -1,0 +1,134 @@
+@page "/monitor"
+@inject MonitorService Mon
+@implements IDisposable
+@using Opt = Hatate.Properties.Settings
+
+<PageTitle>Hatate · Monitor</PageTitle>
+
+<h1 class="mb-3">Inbox monitor</h1>
+
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+            <div>
+                <div class="mb-1">
+                    @if (!Mon.Enabled)
+                    {
+                        <span class="badge bg-secondary">Disabled</span>
+                    }
+                    else if (Mon.DryRun)
+                    {
+                        <span class="badge bg-warning text-dark">Enabled · DRY-RUN</span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-danger">Enabled · LIVE — writes to Hydrus</span>
+                    }
+                    @if (Mon.IsRunning)
+                    {
+                        <span class="badge bg-info text-dark ms-1">running…</span>
+                    }
+                </div>
+                <div class="small text-secondary">
+                    Every @Mon.IntervalMinutes min · last run @Rel(Mon.LastRunUtc) · next run @Rel(Mon.NextRunUtc)
+                </div>
+                <div class="small mt-1">@Mon.LastRunSummary</div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <button class="btn btn-primary" @onclick="RunNow" disabled="@Mon.IsRunning">
+                    @(Mon.IsRunning ? "Running…" : "Run now")
+                </button>
+            </div>
+        </div>
+
+        <hr />
+
+        <div class="row g-3">
+            <div class="col-md-4">
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" id="mon-en"
+                           checked="@Mon.Enabled" @onchange="ToggleEnabled" />
+                    <label class="form-check-label fw-bold" for="mon-en">Enable monitor</label>
+                </div>
+                <div class="small text-secondary">Master switch. When off, nothing runs on a schedule (you can still use the dashboard).</div>
+            </div>
+            <div class="col-md-4">
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" id="mon-dry"
+                           checked="@Mon.DryRun" @onchange="ToggleDryRun" />
+                    <label class="form-check-label fw-bold @(Mon.DryRun ? "text-secondary" : "text-danger")" for="mon-dry">
+                        @(Mon.DryRun ? "Dry-run (safe)" : "LIVE writes")
+                    </label>
+                </div>
+                <div class="small text-secondary">Dry-run detects + searches candidates but writes nothing. Turn off to actually tag/send.</div>
+            </div>
+            <div class="col-md-4 small text-secondary">
+                Detects inbox files with <strong>no tags and no URLs</strong>, tags each <code>@Opt.Default.ProcessingTag</code>,
+                searches it, sends the result, and always applies a found / not-found tag so it's never reprocessed.
+                Interval and batch size are in <a href="settings">Settings → Automation</a>.
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header d-flex align-items-center justify-content-between">
+        <span>Activity log</span>
+        <span class="text-secondary small">newest first · last @Mon.Log.Count</span>
+    </div>
+    <div class="card-body p-0">
+        @if (Mon.Log.Count == 0)
+        {
+            <div class="p-3 text-secondary small">Nothing yet. Press <strong>Run now</strong> to trigger a pass.</div>
+        }
+        else
+        {
+            <ul class="list-group list-group-flush font-monospace" style="max-height:60vh;overflow-y:auto;">
+                @foreach (var line in Mon.Log)
+                {
+                    <li class="list-group-item py-1 small">@line</li>
+                }
+            </ul>
+        }
+    </div>
+</div>
+
+@code {
+    protected override void OnInitialized() => Mon.Changed += OnChanged;
+
+    private async void OnChanged() => await InvokeAsync(StateHasChanged);
+
+    private void RunNow() => Mon.RequestRunNow();
+
+    private void ToggleEnabled(ChangeEventArgs e)
+    {
+        Opt.Default.MonitorEnabled = (bool)(e.Value ?? false);
+        Opt.Default.Save();
+    }
+
+    private void ToggleDryRun(ChangeEventArgs e)
+    {
+        Opt.Default.MonitorDryRun = (bool)(e.Value ?? false);
+        Opt.Default.Save();
+    }
+
+    private static string Rel(DateTime? utc)
+    {
+        if (utc is null)
+        {
+            return "—";
+        }
+
+        TimeSpan d = utc.Value - DateTime.UtcNow;
+        bool future = d > TimeSpan.Zero;
+        d = d.Duration();
+
+        string span = d.TotalMinutes < 1 ? $"{(int)d.TotalSeconds}s"
+            : d.TotalHours < 1 ? $"{(int)d.TotalMinutes} min"
+            : $"{d.TotalHours:0.#} h";
+
+        return future ? $"in {span}" : $"{span} ago";
+    }
+
+    public void Dispose() => Mon.Changed -= OnChanged;
+}

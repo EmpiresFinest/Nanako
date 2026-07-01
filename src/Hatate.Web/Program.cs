@@ -37,8 +37,13 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 // One shared session for this single-user tool.
+builder.Services.AddSingleton<CaseTwoReconciler>();
 builder.Services.AddSingleton<SearchSession>();
 builder.Services.AddSingleton<SettingsService>();
+
+// Background inbox monitor (singleton + hosted service so the UI can read/drive it).
+builder.Services.AddSingleton<MonitorService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<MonitorService>());
 
 var app = builder.Build();
 

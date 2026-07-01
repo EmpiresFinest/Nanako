@@ -15,300 +15,335 @@
     </div>
 </div>
 
-@* ---------- Hydrus connection ---------- *@
-<div class="card mb-3">
-    <div class="card-header">Hydrus connection</div>
-    <div class="card-body">
-        <div class="row g-3">
-            <div class="col-md-7">
-                <label class="form-label">API host (including port)</label>
-                <input class="form-control" placeholder="http://127.0.0.1:45869" @bind="Cfg.S.HydrusApiHost" />
-            </div>
-            <div class="col-md-5">
-                <label class="form-label">API access key</label>
-                <input class="form-control" type="password" autocomplete="off" @bind="Cfg.S.HydrusApiAccessKey" />
-            </div>
-        </div>
-        <div class="mt-3 d-flex align-items-center gap-2">
-            <button class="btn btn-outline-secondary btn-sm" @onclick="TestConnection" disabled="@Cfg.IsTesting">
-                @(Cfg.IsTesting ? "Testing..." : "Test connection")
-            </button>
-            @if (Cfg.ConnectionOk == true)
-            {
-                <span class="badge bg-success">Connected</span>
-            }
-            else if (Cfg.ConnectionOk == false)
-            {
-                <span class="badge bg-danger">Unreachable</span>
-            }
-        </div>
-    </div>
-</div>
+<ul class="nav nav-tabs mb-3">
+    @foreach (var (key, label) in Tabs)
+    {
+        <li class="nav-item">
+            <button type="button" class="nav-link @(tab == key ? "active" : "")" @onclick="() => tab = key">@label</button>
+        </li>
+    }
+</ul>
 
-@* ---------- Search & matching ---------- *@
-<div class="card mb-3">
-    <div class="card-header">Search &amp; matching</div>
-    <div class="card-body">
-        <div class="row g-3">
-            <div class="col-md-4">
-                <label class="form-label">Search engine</label>
-                <select class="form-select" @bind="SearchEngineValue">
-                    @foreach (var e in System.Enum.GetValues<HEnum.SearchEngine>())
-                    {
-                        <option value="@((int)e)">@e</option>
-                    }
-                </select>
-            </div>
-            <div class="col-md-4">
-                <label class="form-label">Retry when not found</label>
-                <select class="form-select" @bind="RetryMethodValue">
-                    @foreach (var m in System.Enum.GetValues<Hatate.RetryMethod>())
-                    {
-                        <option value="@((int)m)">@RetryLabel(m)</option>
-                    }
-                </select>
-            </div>
-            <div class="col-md-4">
-                <label class="form-label">SauceNAO API key</label>
-                <input class="form-control" autocomplete="off" @bind="Cfg.S.SauceNaoApiKey" />
-            </div>
-
-            <div class="col-md-3">
-                <label class="form-label">Min. similarity (%)</label>
-                <input type="number" min="0" max="100" class="form-control" @bind="Similarity" />
-            </div>
-            <div class="col-md-3">
-                <label class="form-label">Delay between searches (s)</label>
-                <input type="number" min="0" class="form-control" @bind="Cfg.S.Delay" />
-            </div>
-            <div class="col-md-3">
-                <label class="form-label">Thumbnail width (px)</label>
-                <input type="number" min="0" class="form-control" @bind="Cfg.S.ThumbWidth" />
-            </div>
-            <div class="col-md-3 d-flex flex-column justify-content-end">
-                <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="rnd" @bind="Cfg.S.Randomize" />
-                    <label class="form-check-label" for="rnd">Randomize delay (±50%)</label>
+@* ================= Connection ================= *@
+@if (tab == "connection")
+{
+    <div class="card mb-3">
+        <div class="card-header">Hydrus connection</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-7">
+                    <label class="form-label">API host (including port)</label>
+                    <input class="form-control" placeholder="http://127.0.0.1:45869" @bind="Cfg.S.HydrusApiHost" />
                 </div>
-                <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="parse" @bind="Cfg.S.ParseTags" />
-                    <label class="form-check-label" for="parse">Parse tags from booru</label>
+                <div class="col-md-5">
+                    <label class="form-label">API access key</label>
+                    <input class="form-control" type="password" autocomplete="off" @bind="Cfg.S.HydrusApiAccessKey" />
                 </div>
             </div>
-        </div>
-    </div>
-</div>
-
-@* ---------- Better-image rules (Case 1 vs Case 2) ---------- *@
-<div class="card mb-3">
-    <div class="card-header">"Better image" rules <span class="text-secondary small">— decide Case 1 (keep your copy) vs Case 2 (remote is better → send URL only)</span></div>
-    <div class="card-body">
-        <p class="small text-secondary">A remote match counts as "better than your copy" when it satisfies these comparisons. When it's better, sending uses <strong>Case 2</strong> (URL only, so Hydrus re-downloads); otherwise <strong>Case 1</strong> (tag your existing file, never import).</p>
-        <div class="row g-3">
-            <div class="col-md-3">
-                <label class="form-label">Preferred file format</label>
-                <select class="form-select" @bind="PreferredFormat">
-                    @foreach (var f in System.Enum.GetValues<HEnum.ImageFileFormat>())
-                    {
-                        <option value="@((int)f)">@f</option>
-                    }
-                </select>
-            </div>
-            <div class="col-md-3">
-                <label class="form-label">Remote width is…</label>
-                <select class="form-select" @bind="WidthOp">@ComparisonOptions()</select>
-            </div>
-            <div class="col-md-3">
-                <label class="form-label">Remote height is…</label>
-                <select class="form-select" @bind="HeightOp">@ComparisonOptions()</select>
-            </div>
-            <div class="col-md-3">
-                <label class="form-label">Remote file size is…</label>
-                <select class="form-select" @bind="SizeOp">@ComparisonOptions()</select>
-            </div>
-        </div>
-    </div>
-</div>
-
-@* ---------- Sources ---------- *@
-<div class="card mb-3">
-    <div class="card-header">Sources <span class="text-secondary small">— enable/disable and order by preference (top = highest priority)</span></div>
-    <div class="card-body p-0">
-        <table class="table table-sm align-middle mb-0">
-            <thead>
-                <tr>
-                    <th style="width:3rem;">#</th>
-                    <th>Source</th>
-                    <th class="text-center" style="width:6rem;">Enabled</th>
-                    <th class="text-center" style="width:6rem;">Get tags</th>
-                    <th class="text-end" style="width:8rem;">Order</th>
-                </tr>
-            </thead>
-            <tbody>
-                @{ int rank = 0; }
-                @foreach (var s in Cfg.Sources)
+            <div class="mt-3 d-flex align-items-center gap-2">
+                <button class="btn btn-outline-secondary btn-sm" @onclick="TestConnection" disabled="@Cfg.IsTesting">
+                    @(Cfg.IsTesting ? "Testing..." : "Test connection")
+                </button>
+                @if (Cfg.ConnectionOk == true)
                 {
-                    var src = s;
-                    rank++;
-                    <tr class="@(src.Enabled ? "" : "table-secondary text-muted")">
-                        <td>@rank</td>
-                        <td>@SettingsService.SourceName(src)</td>
-                        <td class="text-center">
-                            <input class="form-check-input" type="checkbox" checked="@src.Enabled"
-                                   @onchange="(e) => src.Enabled = (bool)(e.Value ?? false)" />
-                        </td>
-                        <td class="text-center">
-                            <input class="form-check-input" type="checkbox" checked="@src.GetTags"
-                                   @onchange="(e) => src.GetTags = (bool)(e.Value ?? false)" />
-                        </td>
-                        <td class="text-end">
-                            <div class="btn-group btn-group-sm">
-                                <button class="btn btn-outline-secondary" @onclick="() => Cfg.MoveSourceUp(src)" disabled="@(rank == 1)">↑</button>
-                                <button class="btn btn-outline-secondary" @onclick="() => Cfg.MoveSourceDown(src)" disabled="@(rank == Cfg.Sources.Count)">↓</button>
-                            </div>
-                        </td>
-                    </tr>
+                    <span class="badge bg-success">Connected</span>
                 }
-            </tbody>
-        </table>
+                else if (Cfg.ConnectionOk == false)
+                {
+                    <span class="badge bg-danger">Unreachable</span>
+                }
+            </div>
+        </div>
     </div>
-</div>
+}
 
-@* ---------- Tagging behaviour ---------- *@
-<div class="card mb-3">
-    <div class="card-header">Tagging behaviour</div>
-    <div class="card-body">
-        <label class="form-label">Which tags to keep</label>
-        <div class="row g-2 mb-3">
-            <div class="col-auto form-check ms-2">
-                <input class="form-check-input" type="checkbox" id="ts_user" @bind="Cfg.S.TagSource_User" />
-                <label class="form-check-label" for="ts_user">Your manual tags</label>
-            </div>
-            <div class="col-auto form-check ms-2">
-                <input class="form-check-input" type="checkbox" id="ts_booru" @bind="Cfg.S.TagSource_Booru" />
-                <label class="form-check-label" for="ts_booru">Booru tags</label>
-            </div>
-            <div class="col-auto form-check ms-2">
-                <input class="form-check-input" type="checkbox" id="ts_engine" @bind="Cfg.S.TagSource_SearchEngine" />
-                <label class="form-check-label" for="ts_engine">Search-engine tags</label>
-            </div>
-            <div class="col-auto form-check ms-2">
-                <input class="form-check-input" type="checkbox" id="ts_hatate" @bind="Cfg.S.TagSource_Hatate" />
-                <label class="form-check-label" for="ts_hatate">Hatate tags</label>
-            </div>
-        </div>
+@* ================= Search ================= *@
+@if (tab == "search")
+{
+    <div class="card mb-3">
+        <div class="card-header">Search &amp; matching</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label">Search engine</label>
+                    <select class="form-select" @bind="SearchEngineValue">
+                        @foreach (var e in System.Enum.GetValues<HEnum.SearchEngine>())
+                        {
+                            <option value="@((int)e)">@e</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Retry when not found</label>
+                    <select class="form-select" @bind="RetryMethodValue">
+                        @foreach (var m in System.Enum.GetValues<Hatate.RetryMethod>())
+                        {
+                            <option value="@((int)m)">@RetryLabel(m)</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">SauceNAO API key</label>
+                    <input class="form-control" autocomplete="off" @bind="Cfg.S.SauceNaoApiKey" />
+                </div>
 
-        <div class="form-check mb-3">
-            <input class="form-check-input" type="checkbox" id="rating" @bind="Cfg.S.AddRating" />
-            <label class="form-check-label" for="rating">Add the rating tag (safe/questionable/explicit)</label>
-        </div>
-
-        <div class="row g-3">
-            <div class="col-md-4">
-                <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="addfound" @bind="Cfg.S.AddFoundTag" />
-                    <label class="form-check-label" for="addfound">Add "found" tag</label>
+                <div class="col-md-3">
+                    <label class="form-label">Min. similarity (%)</label>
+                    <input type="number" min="0" max="100" class="form-control" @bind="Similarity" />
                 </div>
-                <input class="form-control form-control-sm mt-1" @bind="Cfg.S.FoundTag" disabled="@(!Cfg.S.AddFoundTag)" />
-            </div>
-            <div class="col-md-4">
-                <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="addnotfound" @bind="Cfg.S.AddNotfoundTag" />
-                    <label class="form-check-label" for="addnotfound">Add "not found" tag</label>
+                <div class="col-md-3">
+                    <label class="form-label">Delay between searches (s)</label>
+                    <input type="number" min="0" class="form-control" @bind="Cfg.S.Delay" />
                 </div>
-                <input class="form-control form-control-sm mt-1" @bind="Cfg.S.NotfoundTag" disabled="@(!Cfg.S.AddNotfoundTag)" />
-            </div>
-            <div class="col-md-4">
-                <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="addtagged" @bind="Cfg.S.AddTaggedTag" />
-                    <label class="form-check-label" for="addtagged">Add "tagged" tag</label>
-                </div>
-                <input class="form-control form-control-sm mt-1" @bind="Cfg.S.TaggedTag" disabled="@(!Cfg.S.AddTaggedTag)" />
-            </div>
-        </div>
-
-        <hr />
-        <div class="row g-3 align-items-end">
-            <div class="col-md-6">
-                <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="rmproc" @bind="Cfg.S.RemoveProcessingTag" />
-                    <label class="form-check-label" for="rmproc">Remove the "processing" tag after sending to Hydrus</label>
-                </div>
-                <input class="form-control form-control-sm mt-1" @bind="Cfg.S.ProcessingTag" disabled="@(!Cfg.S.RemoveProcessingTag)" />
-            </div>
-            <div class="col-md-6">
-                <div class="small text-secondary">
-                    Once an image is processed and its results are sent (Case 1 or Case 2), this tag is
-                    removed from your existing file so it leaves the processing queue — pairing with the
-                    found / not-found tags above. Combine with those to have every handled image end up
-                    classified as one or the other.
+                <div class="col-md-6 d-flex flex-column justify-content-end">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="rnd" @bind="Cfg.S.Randomize" />
+                        <label class="form-check-label" for="rnd">Randomize delay (±50%)</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="parse" @bind="Cfg.S.ParseTags" />
+                        <label class="form-check-label" for="parse">Parse tags from booru</label>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
-</div>
 
-@* ---------- Automation ---------- *@
-<div class="card mb-3">
-    <div class="card-header">Automation</div>
-    <div class="card-body">
-        <div class="form-check form-switch">
-            <input class="form-check-input" type="checkbox" role="switch" id="autosend" @bind="Cfg.S.AutoSend" />
-            <label class="form-check-label" for="autosend">Automatically send results to Hydrus after each search</label>
-        </div>
-        <div class="small text-secondary mt-1">
-            Only fires when the dashboard's <strong>LIVE</strong> switch is on. Uses the same safe path as the manual buttons:
-            Case 1 adds tags + associates the source URL to your existing file; Case 2 sends the URL only. It never imports a file locally.
+    <div class="card mb-3">
+        <div class="card-header">"Better image" rules <span class="text-secondary small">— decide Case 1 (keep your copy) vs Case 2 (remote is better → send URL only)</span></div>
+        <div class="card-body">
+            <p class="small text-secondary">A remote match counts as "better than your copy" only when it's bigger on at least one of these and worse on none. When it's better, sending uses <strong>Case 2</strong> (URL only, so Hydrus re-downloads); otherwise <strong>Case 1</strong> (tag your existing file, never import).</p>
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label">Preferred file format</label>
+                    <select class="form-select" @bind="PreferredFormat">
+                        @foreach (var f in System.Enum.GetValues<HEnum.ImageFileFormat>())
+                        {
+                            <option value="@((int)f)">@f</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Remote width is…</label>
+                    <select class="form-select" @bind="WidthOp">@ComparisonOptions()</select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Remote height is…</label>
+                    <select class="form-select" @bind="HeightOp">@ComparisonOptions()</select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Remote file size is…</label>
+                    <select class="form-select" @bind="SizeOp">@ComparisonOptions()</select>
+                </div>
+            </div>
         </div>
     </div>
-</div>
+}
 
-@* ---------- Duplicate handling (Case 2) ---------- *@
-<div class="card mb-3">
-    <div class="card-header">Duplicate handling (Case 2)</div>
-    <div class="card-body">
-        <div class="form-check form-switch">
-            <input class="form-check-input" type="checkbox" role="switch" id="setdupe" @bind="Cfg.S.SetOriginalAsDuplicate" />
-            <label class="form-check-label" for="setdupe">After a Case&nbsp;2 re-import, set the original as a duplicate</label>
-        </div>
-        <div class="small text-secondary mt-2">
-            When the remote copy is better, Hydrus re-downloads it as a <em>new</em> file — leaving your original behind.
-            With this on, once Hatate confirms the new file imported it flags the original and the new copy as a
-            <strong>potential duplicate pair</strong>, so they show up together in Hydrus's built-in
-            <strong>duplicate filter</strong> where you compare them side-by-side and delete the worse one.
-            <br />
-            Hatate never deletes anything itself. Confirming + flagging happens when you press
-            <strong>Reconcile</strong> on the dashboard (or automatically once the inbox monitor is added). Applies on LIVE only.
+@* ================= Sources ================= *@
+@if (tab == "sources")
+{
+    <div class="card mb-3">
+        <div class="card-header">Sources <span class="text-secondary small">— enable/disable and order by preference (top = highest priority)</span></div>
+        <div class="card-body p-0">
+            <table class="table table-sm align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th style="width:3rem;">#</th>
+                        <th>Source</th>
+                        <th class="text-center" style="width:6rem;">Enabled</th>
+                        <th class="text-center" style="width:6rem;">Get tags</th>
+                        <th class="text-end" style="width:8rem;">Order</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @{ int rank = 0; }
+                    @foreach (var s in Cfg.Sources)
+                    {
+                        var src = s;
+                        rank++;
+                        <tr class="@(src.Enabled ? "" : "table-secondary text-muted")">
+                            <td>@rank</td>
+                            <td>@SettingsService.SourceName(src)</td>
+                            <td class="text-center">
+                                <input class="form-check-input" type="checkbox" checked="@src.Enabled"
+                                       @onchange="(e) => src.Enabled = (bool)(e.Value ?? false)" />
+                            </td>
+                            <td class="text-center">
+                                <input class="form-check-input" type="checkbox" checked="@src.GetTags"
+                                       @onchange="(e) => src.GetTags = (bool)(e.Value ?? false)" />
+                            </td>
+                            <td class="text-end">
+                                <div class="btn-group btn-group-sm">
+                                    <button class="btn btn-outline-secondary" @onclick="() => Cfg.MoveSourceUp(src)" disabled="@(rank == 1)">↑</button>
+                                    <button class="btn btn-outline-secondary" @onclick="() => Cfg.MoveSourceDown(src)" disabled="@(rank == Cfg.Sources.Count)">↓</button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
         </div>
     </div>
-</div>
+}
 
-@* ---------- Whitelist ---------- *@
-<div class="card mb-3">
-    <div class="card-header">Tag whitelist</div>
-    <div class="card-body">
-        <div class="form-check form-switch mb-2">
-            <input class="form-check-input" type="checkbox" role="switch" id="usewl" @bind="Cfg.S.UseWhitelist" />
-            <label class="form-check-label" for="usewl">Only keep tags on the whitelist</label>
+@* ================= Tagging ================= *@
+@if (tab == "tagging")
+{
+    <div class="card mb-3">
+        <div class="card-header">Tagging behaviour</div>
+        <div class="card-body">
+            <label class="form-label">Which tags to keep</label>
+            <div class="row g-2 mb-3">
+                <div class="col-auto form-check ms-2">
+                    <input class="form-check-input" type="checkbox" id="ts_user" @bind="Cfg.S.TagSource_User" />
+                    <label class="form-check-label" for="ts_user">Your manual tags</label>
+                </div>
+                <div class="col-auto form-check ms-2">
+                    <input class="form-check-input" type="checkbox" id="ts_booru" @bind="Cfg.S.TagSource_Booru" />
+                    <label class="form-check-label" for="ts_booru">Booru tags</label>
+                </div>
+                <div class="col-auto form-check ms-2">
+                    <input class="form-check-input" type="checkbox" id="ts_engine" @bind="Cfg.S.TagSource_SearchEngine" />
+                    <label class="form-check-label" for="ts_engine">Search-engine tags</label>
+                </div>
+                <div class="col-auto form-check ms-2">
+                    <input class="form-check-input" type="checkbox" id="ts_hatate" @bind="Cfg.S.TagSource_Hatate" />
+                    <label class="form-check-label" for="ts_hatate">Hatate tags</label>
+                </div>
+            </div>
+
+            <div class="form-check mb-3">
+                <input class="form-check-input" type="checkbox" id="rating" @bind="Cfg.S.AddRating" />
+                <label class="form-check-label" for="rating">Add the rating tag (safe/questionable/explicit)</label>
+            </div>
+
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="addfound" @bind="Cfg.S.AddFoundTag" />
+                        <label class="form-check-label" for="addfound">Add "found" tag</label>
+                    </div>
+                    <input class="form-control form-control-sm mt-1" @bind="Cfg.S.FoundTag" disabled="@(!Cfg.S.AddFoundTag)" />
+                </div>
+                <div class="col-md-4">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="addnotfound" @bind="Cfg.S.AddNotfoundTag" />
+                        <label class="form-check-label" for="addnotfound">Add "not found" tag</label>
+                    </div>
+                    <input class="form-control form-control-sm mt-1" @bind="Cfg.S.NotfoundTag" disabled="@(!Cfg.S.AddNotfoundTag)" />
+                </div>
+                <div class="col-md-4">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="addtagged" @bind="Cfg.S.AddTaggedTag" />
+                        <label class="form-check-label" for="addtagged">Add "tagged" tag</label>
+                    </div>
+                    <input class="form-control form-control-sm mt-1" @bind="Cfg.S.TaggedTag" disabled="@(!Cfg.S.AddTaggedTag)" />
+                </div>
+            </div>
+
+            <hr />
+            <div class="row g-3 align-items-end">
+                <div class="col-md-6">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="rmproc" @bind="Cfg.S.RemoveProcessingTag" />
+                        <label class="form-check-label" for="rmproc">Remove the "processing" tag after sending to Hydrus</label>
+                    </div>
+                    <input class="form-control form-control-sm mt-1" @bind="Cfg.S.ProcessingTag" disabled="@(!Cfg.S.RemoveProcessingTag)" />
+                </div>
+                <div class="col-md-6">
+                    <div class="small text-secondary">
+                        Once an image is processed and its results are sent (Case 1 or Case 2), this tag is
+                        removed from your existing file so it leaves the processing queue — pairing with the
+                        found / not-found tags above.
+                    </div>
+                </div>
+            </div>
         </div>
-        <p class="small text-secondary mb-1">
-            One entry per line. <code>namespace:*</code> keeps every tag in that namespace,
-            <code>namespace:value</code> keeps that exact tag, and a bare <code>value</code> keeps that unnamespaced tag.
-            An enabled-but-empty whitelist keeps nothing.
-        </p>
-        <textarea class="form-control font-monospace" rows="6" placeholder="character:*&#10;creator:*&#10;series:*"
-                  @bind="Cfg.WhitelistText" disabled="@(!Cfg.S.UseWhitelist)"></textarea>
     </div>
-</div>
 
-@* ---------- Ignored tags ---------- *@
-<div class="card mb-4">
-    <div class="card-header">Ignored tags</div>
-    <div class="card-body">
-        <p class="small text-secondary mb-1">Tags listed here (exact namespaced form, one per line) are dropped from every result.</p>
-        <textarea class="form-control font-monospace" rows="5" @bind="Cfg.IgnoredsText"></textarea>
+    <div class="card mb-3">
+        <div class="card-header">Tag whitelist</div>
+        <div class="card-body">
+            <div class="form-check form-switch mb-2">
+                <input class="form-check-input" type="checkbox" role="switch" id="usewl" @bind="Cfg.S.UseWhitelist" />
+                <label class="form-check-label" for="usewl">Only keep tags on the whitelist</label>
+            </div>
+            <p class="small text-secondary mb-1">
+                One entry per line. <code>namespace:*</code> keeps every tag in that namespace,
+                <code>namespace:value</code> keeps that exact tag, and a bare <code>value</code> keeps that unnamespaced tag.
+                An enabled-but-empty whitelist keeps nothing.
+            </p>
+            <textarea class="form-control font-monospace" rows="6" placeholder="character:*&#10;creator:*&#10;series:*"
+                      @bind="Cfg.WhitelistText" disabled="@(!Cfg.S.UseWhitelist)"></textarea>
+        </div>
     </div>
-</div>
+
+    <div class="card mb-3">
+        <div class="card-header">Ignored tags</div>
+        <div class="card-body">
+            <p class="small text-secondary mb-1">Tags listed here (exact namespaced form, one per line) are dropped from every result.</p>
+            <textarea class="form-control font-monospace" rows="5" @bind="Cfg.IgnoredsText"></textarea>
+        </div>
+    </div>
+}
+
+@* ================= Automation ================= *@
+@if (tab == "automation")
+{
+    <div class="card mb-3">
+        <div class="card-header">Auto-send</div>
+        <div class="card-body">
+            <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" id="autosend" @bind="Cfg.S.AutoSend" />
+                <label class="form-check-label" for="autosend">Automatically send results to Hydrus after each manual search</label>
+            </div>
+            <div class="small text-secondary mt-1">
+                Only fires when the dashboard's <strong>LIVE</strong> switch is on. Uses the same safe path as the manual buttons:
+                Case 1 adds tags + associates the source URL to your existing file; Case 2 sends the URL only. It never imports a file locally.
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">Inbox monitor <span class="text-secondary small">— schedule; enable &amp; watch it on the <a href="monitor">Monitor</a> page</span></div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label">Run every (minutes)</label>
+                    <input type="number" min="1" class="form-control" @bind="Cfg.S.MonitorIntervalMinutes" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Max files per pass</label>
+                    <input type="number" min="1" class="form-control" @bind="Cfg.S.MonitorBatchSize" />
+                </div>
+                <div class="col-md-4 small text-secondary d-flex align-items-end">
+                    Picks up inbox files with no tags and no URLs, tags each processing, searches, and sends results.
+                    The enable + dry-run switches live on the Monitor page.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">Duplicate handling (Case 2)</div>
+        <div class="card-body">
+            <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" id="setdupe" @bind="Cfg.S.SetOriginalAsDuplicate" />
+                <label class="form-check-label" for="setdupe">After a Case&nbsp;2 re-import, set the original as a duplicate</label>
+            </div>
+            <div class="small text-secondary mt-2">
+                When the remote copy is better, Hydrus re-downloads it as a <em>new</em> file — leaving your original behind.
+                With this on, once Hatate confirms the new file imported it flags the original and the new copy as a
+                <strong>potential duplicate pair</strong>, so they show up together in Hydrus's built-in
+                <strong>duplicate filter</strong> where you compare them side-by-side and delete the worse one.
+                <br />
+                Hatate never deletes anything itself. Flagging happens when you press <strong>Reconcile</strong> on the
+                dashboard, or automatically on each monitor pass. Applies on LIVE only.
+            </div>
+        </div>
+    </div>
+}
 
 <div class="d-flex align-items-center gap-2 mb-5">
     <button class="btn btn-primary" @onclick="SaveAll">Save settings</button>
@@ -319,6 +354,17 @@
 </div>
 
 @code {
+    private string tab = "connection";
+
+    private static readonly (string, string)[] Tabs =
+    {
+        ("connection", "Connection"),
+        ("search", "Search"),
+        ("sources", "Sources"),
+        ("tagging", "Tagging"),
+        ("automation", "Automation"),
+    };
+
     // Blazor's built-in @bind converters don't cover byte/sbyte, so numeric byte
     // settings are surfaced through int wrappers.
     private int Similarity
