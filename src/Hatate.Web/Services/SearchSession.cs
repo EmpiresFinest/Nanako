@@ -263,7 +263,10 @@ public sealed class SearchSession
             {
                 var meta = new HydrusMetadata(token);
 
-                if (!meta.IsImage)
+                // Load images, animated images (GIF/WebP) and videos. Videos can't be
+                // reverse-searched or decoded, but Hydrus gives us a still thumbnail frame
+                // that the local AI tagger can use.
+                if (!meta.IsTaggable)
                 {
                     continue;
                 }

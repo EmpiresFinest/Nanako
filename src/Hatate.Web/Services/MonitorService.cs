@@ -172,7 +172,7 @@ public sealed class MonitorService : BackgroundService
 
                 var meta = new HydrusMetadata(token);
 
-                if (!meta.IsImage)
+                if (!meta.IsTaggable)
                 {
                     continue;
                 }
@@ -186,6 +186,26 @@ public sealed class MonitorService : BackgroundService
                         await App.hydrusApi.AddTagsForFile(meta.Hash, new[] { processingTag });
                     }
                     tagged++;
+                    continue;
+                }
+
+                // Videos can't be reverse-searched on SauceNAO/IQDB (both take a still
+                // image), so don't waste a lookup. Mark them "not found" — that removes
+                // them from the 0-tag candidate pool and lets the AI sweep below tag them
+                // from the Hydrus thumbnail frame.
+                if (meta.IsVideo)
+                {
+                    notfound++;
+                    if (!dry)
+                    {
+                        string vt = (Options.Default.NotfoundTag ?? string.Empty).Trim();
+                        if (vt.Length == 0) { vt = "hatate:not found"; }
+                        await App.hydrusApi.AddTagsForFile(meta.Hash, new[] { vt });
+                    }
+                    else
+                    {
+                        this.AddLog($"Would mark video not-found for AI: file {meta.FileId}.");
+                    }
                     continue;
                 }
 

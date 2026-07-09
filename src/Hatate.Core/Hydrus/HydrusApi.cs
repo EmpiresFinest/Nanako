@@ -377,6 +377,31 @@ namespace Hatate
 		}
 
 		/// <summary>
+		/// Retrieve a file's Hydrus thumbnail bytes. Hydrus always renders thumbnails as
+		/// a still PNG/JPEG — even for videos/animated files it extracts a representative
+		/// frame — so this is the AI tagger's reference image for files whose full bytes
+		/// can't be decoded directly (video). Returns null on failure.
+		/// </summary>
+		public async Task<byte[]> GetThumbnailBytesAsync(string fileId)
+		{
+			if (string.IsNullOrEmpty(fileId)) {
+				return null;
+			}
+
+			try {
+				HttpRequestMessage request = this.CreateRequest(HttpMethod.Get, "/get_files/thumbnail?file_id=" + fileId);
+
+				using (HttpResponseMessage response = await httpClient.SendAsync(request)) {
+					response.EnsureSuccessStatusCode();
+
+					return await response.Content.ReadAsByteArrayAsync();
+				}
+			} catch {
+				return null;
+			}
+		}
+
+		/// <summary>
 		/// Associate a URL with a file.
 		/// </summary>
 		public async Task<bool> AssociateUrl(string fileHash, string url)
@@ -741,18 +766,63 @@ namespace Hatate
 			HttpRequestMessage request = this.CreateRequest(HttpMethod.Get, "/get_files/thumbnail?file_id=" + hydrusMetadata.FileId);
 
 			Directory.CreateDirectory(thumbsDir);
-			string filePath = thumbsDir + "hydrus-file-" + hydrusMetadata.FileId + "." + hydrusMetadata.Extension;
+
+			byte[] bytes;
 
 			using (HttpResponseMessage response = await httpClient.SendAsync(request)) {
 				response.EnsureSuccessStatusCode();
-
-				using (Stream source = await response.Content.ReadAsStreamAsync())
-				using (FileStream fileStream = File.Create(filePath)) {
-					await source.CopyToAsync(fileStream);
-				}
+				bytes = await response.Content.ReadAsByteArrayAsync();
 			}
 
+			// Hydrus renders thumbnails as PNG or JPEG regardless of the source file type
+			// (a GIF's thumb is PNG, a video's is JPEG). Name the saved file by its ACTUAL
+			// bytes, not the source mime, so it serves with the right content-type in the
+			// review UI and uploads as a valid image to SauceNAO/IQDB.
+			string ext = SniffImageExtension(bytes) ?? hydrusMetadata.Extension;
+			string filePath = thumbsDir + "hydrus-file-" + hydrusMetadata.FileId + "." + ext;
+
+			File.WriteAllBytes(filePath, bytes);
+
 			return filePath;
+		}
+
+		/// <summary>
+		/// Detect a still-image format from its magic bytes (PNG/JPEG/GIF/WebP/BMP), or
+		/// null if unrecognised. Used to name Hydrus thumbnails by their real content.
+		/// </summary>
+		private static string SniffImageExtension(byte[] b)
+		{
+			if (b == null || b.Length < 4) {
+				return null;
+			}
+
+			// PNG: 89 50 4E 47
+			if (b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47) {
+				return "png";
+			}
+
+			// JPEG: FF D8 FF
+			if (b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) {
+				return "jpg";
+			}
+
+			// GIF: "GIF8"
+			if (b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x38) {
+				return "gif";
+			}
+
+			// BMP: "BM"
+			if (b[0] == 0x42 && b[1] == 0x4D) {
+				return "bmp";
+			}
+
+			// WebP: "RIFF"????"WEBP"
+			if (b.Length >= 12 && b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46
+				&& b[8] == 0x57 && b[9] == 0x45 && b[10] == 0x42 && b[11] == 0x50) {
+				return "webp";
+			}
+
+			return null;
 		}
 
 		private string TagsListToString(List<Tag> tags)

@@ -69,7 +69,17 @@ namespace Hatate
 			this.local.SizeInBytes = hydrusMetadata.SizeInBytes;
 			this.local.Hash = hydrusMetadata.Hash;
 			this.local.FormatFromMimeType = hydrusMetadata.Mime;
+			this.Mime = hydrusMetadata.Mime;
 		}
+
+		/// <summary>The Hydrus mime type (e.g. "image/png", "video/mp4"), when known.</summary>
+		public string Mime { get; set; }
+
+		/// <summary>
+		/// True when this file is a video: the full file can't be decoded, so the AI
+		/// tagger uses the Hydrus-generated thumbnail frame as its reference image.
+		/// </summary>
+		public bool IsVideo { get { return HydrusMetadata.IsVideoMime(this.Mime); } }
 
 		public void AddWarning(string message)
 		{

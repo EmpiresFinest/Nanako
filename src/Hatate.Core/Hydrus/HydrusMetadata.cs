@@ -12,6 +12,8 @@ namespace Hatate
 		private const string MIME_JPEG = "image/jpeg";
 		private const string MIME_WEBP = "image/webp";
 		private const string MIME_TIFF = "image/tiff";
+		private const string MIME_GIF = "image/gif";
+		private const string MIME_BMP = "image/bmp";
 
 		public HydrusMetadata(JToken token)
 		{
@@ -49,9 +51,48 @@ namespace Hatate
 		public int Height { get; set; }
 		public long SizeInBytes { get; set; }
 
+		/// <summary>
+		/// A still image we can decode directly from the full file (ImageSharp handles
+		/// all of these, including the first frame of an animated GIF/WebP).
+		/// </summary>
 		public bool IsImage
 		{
-			get { return this.Mime == MIME_PNG || this.Mime == MIME_JPG || this.Mime == MIME_JPEG || this.Mime == MIME_WEBP || this.Mime == MIME_TIFF; }
+			get { return IsImageMime(this.Mime); }
+		}
+
+		/// <summary>A video file — no full-frame decode; use the Hydrus thumbnail frame instead.</summary>
+		public bool IsVideo
+		{
+			get { return IsVideoMime(this.Mime); }
+		}
+
+		/// <summary>Anything we can produce a still reference frame for (image or video).</summary>
+		public bool IsTaggable
+		{
+			get { return this.IsImage || this.IsVideo; }
+		}
+
+		/// <summary>True for the still-image mime types ImageSharp can decode.</summary>
+		public static bool IsImageMime(string mime)
+		{
+			switch (mime) {
+				case MIME_PNG:
+				case MIME_JPG:
+				case MIME_JPEG:
+				case MIME_WEBP:
+				case MIME_TIFF:
+				case MIME_GIF:
+				case MIME_BMP:
+					return true;
+				default:
+					return false;
+			}
+		}
+
+		/// <summary>True for video mime types (matched by the "video/" prefix).</summary>
+		public static bool IsVideoMime(string mime)
+		{
+			return !string.IsNullOrEmpty(mime) && mime.StartsWith("video/", System.StringComparison.OrdinalIgnoreCase);
 		}
 
 		public string Extension
@@ -64,6 +105,8 @@ namespace Hatate
 					case MIME_JPEG:  return "jpg";
 					case MIME_WEBP:  return "webp";
 					case MIME_TIFF: return "tiff";
+					case MIME_GIF:  return "gif";
+					case MIME_BMP:  return "bmp";
 					default: return "jpg";
 				}
 			}

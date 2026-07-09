@@ -85,16 +85,36 @@ namespace Hatate.Web.Services
 				return Array.Empty<PredictedTag>();
 			}
 
-			byte[] bytes = await App.hydrusApi.GetFileBytesAsync(result.HydrusFileId);
+			// Reference frame: videos can't be decoded from the full file, so use the
+			// Hydrus thumbnail (a still PNG/JPEG frame it extracted). Still images use the
+			// full file for maximum resolution, falling back to the thumbnail if the bytes
+			// turn out to be undecodable (an unexpected/animated format).
+			IReadOnlyList<PredictedTag> predicted = null;
 
-			if (bytes == null || bytes.Length == 0) {
-				return Array.Empty<PredictedTag>();
+			if (!result.IsVideo) {
+				byte[] full = await App.hydrusApi.GetFileBytesAsync(result.HydrusFileId);
+
+				if (full != null && full.Length > 0) {
+					try {
+						using (var ms = new MemoryStream(full)) {
+							predicted = await this.tagger.TagAsync(ms, model, Options.Default.AiTaggerThreshold, ct);
+						}
+					} catch {
+						predicted = null; // fall through to the thumbnail
+					}
+				}
 			}
 
-			IReadOnlyList<PredictedTag> predicted;
+			if (predicted == null) {
+				byte[] thumb = await App.hydrusApi.GetThumbnailBytesAsync(result.HydrusFileId);
 
-			using (var ms = new MemoryStream(bytes)) {
-				predicted = await this.tagger.TagAsync(ms, model, Options.Default.AiTaggerThreshold, ct);
+				if (thumb == null || thumb.Length == 0) {
+					return Array.Empty<PredictedTag>();
+				}
+
+				using (var ms = new MemoryStream(thumb)) {
+					predicted = await this.tagger.TagAsync(ms, model, Options.Default.AiTaggerThreshold, ct);
+				}
 			}
 
 			// Post-filter through the AI-specific whitelist/ignoreds (loaded fresh so edits
@@ -250,7 +270,7 @@ namespace Hatate.Web.Services
 
 				var meta = new HydrusMetadata(token);
 
-				if (!meta.IsImage) {
+				if (!meta.IsTaggable) {
 					continue;
 				}
 
