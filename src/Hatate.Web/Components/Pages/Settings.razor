@@ -1,6 +1,9 @@
 @page "/settings"
 @inject SettingsService Cfg
 @inject Hatate.Tagging.ILocalTagger Tagger
+@inject ModelManagerService Models
+@inject IJSRuntime JS
+@implements IDisposable
 @using HEnum = Hatate.Enum
 
 <PageTitle>Hanate · Settings</PageTitle>
@@ -382,6 +385,105 @@
     </div>
 
     <div class="card mb-3">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span>Model manager</span>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="RefreshModels" disabled="@Models.IsBusy">↻ Rescan</button>
+        </div>
+        <div class="card-body">
+            @if (Models.Installed.Count == 0)
+            {
+                <p class="small text-secondary mb-3">
+                    No models installed. Download one below, or drop a model folder into
+                    <code>@Models.ModelsDirectory</code> and rescan.
+                </p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-3">
+                        <thead>
+                            <tr>
+                                <th>Name</th><th>Folder</th><th>Source</th>
+                                <th class="text-end">Size</th><th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var m in Models.Installed)
+                            {
+                                <tr>
+                                    <td>
+                                        @m.Name
+                                        @if (m.FolderName == AiModelValue)
+                                        {
+                                            <span class="badge bg-primary ms-1">active</span>
+                                        }
+                                    </td>
+                                    <td class="font-monospace small">@m.FolderName</td>
+                                    <td class="small text-secondary">@(string.IsNullOrEmpty(m.Source) ? "—" : m.Source)</td>
+                                    <td class="text-end small">@FormatSize(Models.SizeOf(m.FolderName))</td>
+                                    <td class="text-end">
+                                        <button class="btn btn-sm btn-outline-danger" disabled="@Models.IsBusy"
+                                                @onclick="() => DeleteModel(m.FolderName)">Delete</button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+
+            <hr />
+            <label class="form-label mb-1">Download a model <span class="text-secondary small">— Hydrui-format .zip</span></label>
+            <div class="row g-2">
+                <div class="col-md-7">
+                    <input class="form-control form-control-sm" placeholder="https://…/model.zip"
+                           @bind="downloadUrl" disabled="@Models.IsBusy" />
+                </div>
+                <div class="col-md-3">
+                    <input class="form-control form-control-sm" placeholder="folder name (optional)"
+                           @bind="downloadFolder" disabled="@Models.IsBusy" />
+                </div>
+                <div class="col-md-2 d-grid">
+                    @if (Models.IsBusy)
+                    {
+                        <button class="btn btn-sm btn-outline-danger" @onclick="() => Models.Cancel()">Cancel</button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-sm btn-primary" @onclick="StartDownload">Download</button>
+                    }
+                </div>
+            </div>
+            <div class="form-text">
+                Pulls a Hydrui-packaged model (info.json + model + selected_tags.csv) into the models volume.
+                Catalog: <a href="https://github.com/hydrui/hydrui/releases/tag/models" target="_blank" rel="noopener">Hydrui model releases</a>.
+                Large models are ~1 GB — the download continues even if you leave this page.
+            </div>
+
+            @if (Models.IsBusy)
+            {
+                <div class="mt-3">
+                    <div class="d-flex justify-content-between small">
+                        <span>@Models.Phase…</span>
+                        @if (Models.Percent.HasValue)
+                        {
+                            <span>@Models.Percent%</span>
+                        }
+                    </div>
+                    <div class="progress" style="height:6px;">
+                        <div class="progress-bar @(Models.Percent.HasValue ? "" : "progress-bar-striped progress-bar-animated")"
+                             role="progressbar" style="width:@(Models.Percent ?? 100)%"></div>
+                    </div>
+                </div>
+            }
+            else if (!string.IsNullOrEmpty(Models.StatusMessage))
+            {
+                <div class="mt-2 small @(Models.LastWasError ? "text-danger" : "text-success")">@Models.StatusMessage</div>
+            }
+        </div>
+    </div>
+
+    <div class="card mb-3">
         <div class="card-header">Destination tag service</div>
         <div class="card-body">
             <div class="row g-3">
@@ -554,11 +656,44 @@
         _ => m.ToString(),
     };
 
+    private string downloadUrl = string.Empty;
+    private string downloadFolder = string.Empty;
+
     protected override async Task OnInitializedAsync()
     {
+        // Re-render when a background model download reports progress.
+        Models.Changed += OnModelsChanged;
+
         // Populate the AI-tag service picker (best-effort; ignored if Hydrus is down).
         try { await Cfg.LoadTagServicesAsync(); } catch { }
     }
+
+    private async void OnModelsChanged() => await InvokeAsync(StateHasChanged);
+
+    private void StartDownload() => Models.StartDownload(downloadUrl, downloadFolder);
+
+    private async Task DeleteModel(string folderName)
+    {
+        bool ok = await JS.InvokeAsync<bool>("confirm",
+            $"Delete model \"{folderName}\"? This permanently removes it from the models volume.");
+
+        if (ok)
+        {
+            Models.Delete(folderName);
+        }
+    }
+
+    private static string FormatSize(long bytes)
+    {
+        if (bytes <= 0) return "—";
+        string[] units = { "B", "KB", "MB", "GB", "TB" };
+        double n = bytes;
+        int i = 0;
+        while (n >= 1024 && i < units.Length - 1) { n /= 1024; i++; }
+        return $"{n:0.#} {units[i]}";
+    }
+
+    public void Dispose() => Models.Changed -= OnModelsChanged;
 
     // The AI model select: falls back to the first installed model when nothing is
     // explicitly chosen yet (matches the runtime auto-resolution).

@@ -56,6 +56,7 @@ builder.Services.AddSingleton<SettingsService>();
 // Local AI tagger — singleton so loaded ONNX sessions are cached for the app's life.
 builder.Services.AddSingleton<Hatate.Tagging.ILocalTagger, Hatate.Tagging.OnnxLocalTagger>();
 builder.Services.AddSingleton<AiTaggingService>();
+builder.Services.AddSingleton<ModelManagerService>();
 
 // Background inbox monitor (singleton + hosted service so the UI can read/drive it).
 builder.Services.AddSingleton<MonitorService>();
