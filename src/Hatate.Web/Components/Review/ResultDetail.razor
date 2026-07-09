@@ -11,7 +11,17 @@ else
     var idx = Session.SelectedIndex;
 
     <div class="d-flex align-items-center justify-content-between mb-2">
-        <h5 class="mb-0">Image @(idx + 1) <small class="text-secondary">@Short(r.Local?.Hash)</small></h5>
+        <h5 class="mb-0">
+            Image @(idx + 1) <small class="text-secondary">@Short(r.Local?.Hash)</small>
+            @if (r.IsVideo)
+            {
+                <span class="badge bg-purple text-light ms-2" style="background-color:#6f42c1;">VIDEO</span>
+            }
+            else if (r.IsGif)
+            {
+                <span class="badge text-bg-info ms-2">GIF</span>
+            }
+        </h5>
         <div>
             @if (r.RateLimited)
             {
@@ -67,7 +77,21 @@ else
                 <div class="small text-secondary mb-1">Your copy (Hydrus) @BetterTag(!r.IsRemoteBetterThanLocal)</div>
                 @if (idx >= 0)
                 {
-                    <img src="/img/local/@idx" class="img-fluid rounded" style="max-height:340px;" alt="local" />
+                    @if (r.IsVideo)
+                    {
+                        <video src="/file/local/@idx" controls preload="metadata"
+                               class="img-fluid rounded" style="max-height:340px;"></video>
+                    }
+                    else if (r.IsGif)
+                    {
+                        @* Full file so the GIF animates (the thumbnail is a static frame). *@
+                        <img src="/file/local/@idx" class="img-fluid rounded" style="max-height:340px;" alt="local" />
+                    }
+                    else
+                    {
+                        <img src="/img/local/@idx" class="img-fluid rounded" style="max-height:340px;" alt="local" />
+                    }
+                    <div><a class="small" href="/file/local/@idx" target="_blank" rel="noopener">Open original ↗</a></div>
                 }
                 <div class="small mt-1">@(r.Local?.Width)x@(r.Local?.Height) · @Bytes(r.Local?.SizeInBytes) · @r.FormatLabel</div>
             </div>

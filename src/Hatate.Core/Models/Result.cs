@@ -81,6 +81,9 @@ namespace Hatate
 		/// </summary>
 		public bool IsVideo { get { return HydrusMetadata.IsVideoMime(this.Mime); } }
 
+		/// <summary>True when this file is an (often animated) GIF.</summary>
+		public bool IsGif { get { return string.Equals(this.Mime, "image/gif", System.StringComparison.OrdinalIgnoreCase); } }
+
 		/// <summary>
 		/// Friendly format label for the UI. Uses the known image-format enum when set,
 		/// otherwise derives from the mime subtype (e.g. "video/mp4" → "MP4", "image/gif"

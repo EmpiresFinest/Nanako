@@ -93,6 +93,37 @@ app.MapGet("/img/local/{index:int}", (int index, SearchSession session) =>
     return Microsoft.AspNetCore.Http.Results.File(path, ContentTypeFor(path));
 });
 
+// Serve the FULL original file for a result (by session index) straight from Hydrus,
+// with its real content-type + range support — so the review UI can play a video or
+// animate a GIF, and any file can be opened at full resolution in a new tab.
+app.MapGet("/file/local/{index:int}", async (int index, SearchSession session) =>
+{
+    var results = session.Results;
+
+    if (index < 0 || index >= results.Count)
+    {
+        return Microsoft.AspNetCore.Http.Results.NotFound();
+    }
+
+    var r = results[index];
+
+    if (string.IsNullOrEmpty(r.HydrusFileId))
+    {
+        return Microsoft.AspNetCore.Http.Results.NotFound();
+    }
+
+    byte[]? bytes = await HApp.hydrusApi.GetFileBytesAsync(r.HydrusFileId);
+
+    if (bytes is null || bytes.Length == 0)
+    {
+        return Microsoft.AspNetCore.Http.Results.NotFound();
+    }
+
+    string contentType = string.IsNullOrEmpty(r.Mime) ? "application/octet-stream" : r.Mime;
+
+    return Microsoft.AspNetCore.Http.Results.File(bytes, contentType, enableRangeProcessing: true);
+});
+
 app.MapRazorComponents<Hatate.Web.Components.App>()
     .AddInteractiveServerRenderMode();
 

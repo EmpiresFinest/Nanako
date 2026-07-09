@@ -203,6 +203,14 @@
                             <span>
                                 <span class="me-2">@(index + 1)</span>
                                 <span class="@(isSel ? "" : "text-secondary")">@(r.Local?.Width)x@(r.Local?.Height) @r.FormatLabel</span>
+                                @if (r.IsVideo)
+                                {
+                                    <span class="badge text-light ms-1" style="background-color:#6f42c1;">VIDEO</span>
+                                }
+                                else if (r.IsGif)
+                                {
+                                    <span class="badge text-bg-info ms-1">GIF</span>
+                                }
                             </span>
                             <span>
                                 @StatusBadge(r)
