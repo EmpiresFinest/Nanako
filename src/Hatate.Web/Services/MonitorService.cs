@@ -7,7 +7,7 @@ namespace Hatate.Web.Services;
 
 /// <summary>
 /// Background inbox monitor (the "master switch" automation). On a schedule it finds
-/// inbox files with NO tags and NO URLs, tags each "processing", searches it, and sends
+/// inbox files with NO tags (URLs are fine), tags each "processing", searches it, and sends
 /// the result to Hydrus (found/not-found + Case 1/2), then reconciles Case-2 duplicates.
 ///
 /// It runs headlessly and independently of the interactive dashboard — and the manual
@@ -121,8 +121,12 @@ public sealed class MonitorService : BackgroundService
                 : "Pass started (LIVE).");
             App.hydrusApi.ResetUnreachableFlag();
 
+            // Candidates: inbox files with NO tags. We deliberately do NOT require zero
+            // URLs — many downloaded files have a source URL that yields no tags (4chan,
+            // etc.), and those still need tagging. A file leaves this pool once it gets a
+            // terminal found/not-found tag, so it isn't reprocessed.
             JArray? ids = await App.hydrusApi.SearchFiles(
-                new[] { "system:number of tags = 0", "system:number of urls = 0" },
+                new[] { "system:number of tags = 0" },
                 inbox: true, archive: false);
 
             if (ids is null || App.hydrusApi.Unreachable)
@@ -134,7 +138,7 @@ public sealed class MonitorService : BackgroundService
 
             if (ids.Count == 0)
             {
-                this.AddLog("No new inbox files (0 tags + 0 URLs).");
+                this.AddLog("No new inbox files (0 tags).");
                 this.LastRunSummary = "No candidates.";
                 return;
             }
