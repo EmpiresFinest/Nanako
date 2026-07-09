@@ -1,5 +1,6 @@
 @page "/settings"
 @inject SettingsService Cfg
+@inject Hatate.Tagging.ILocalTagger Tagger
 @using HEnum = Hatate.Enum
 
 <PageTitle>Hatate · Settings</PageTitle>
@@ -274,7 +275,7 @@
                 <code>namespace:value</code> keeps that exact tag, and a bare <code>value</code> keeps that unnamespaced tag.
                 An enabled-but-empty whitelist keeps nothing.
             </p>
-            <textarea class="form-control font-monospace" rows="6" placeholder="character:*&#10;creator:*&#10;series:*"
+            <textarea class="form-control font-monospace" rows="6" placeholder="@WhitelistPlaceholder"
                       @bind="Cfg.WhitelistText" disabled="@(!Cfg.S.UseWhitelist)"></textarea>
         </div>
     </div>
@@ -345,6 +346,112 @@
     </div>
 }
 
+@* ================= AI tagging ================= *@
+@if (tab == "ai")
+{
+    <div class="card mb-3">
+        <div class="card-header">Local AI tagging</div>
+        <div class="card-body">
+            @if (Tagger.AvailableModels.Count == 0)
+            {
+                <div class="alert alert-warning py-2 px-3 mb-3 small">
+                    No AI model is installed. Drop a model folder (info.json + model.onnx/.ort + selected_tags.csv)
+                    into the models directory, then <button class="btn btn-link btn-sm p-0 align-baseline" @onclick="RefreshModels">refresh</button>.
+                </div>
+            }
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label">Model</label>
+                    <div class="input-group">
+                        <select class="form-select" @bind="AiModelValue" disabled="@(Tagger.AvailableModels.Count == 0)">
+                            @foreach (var m in Tagger.AvailableModels)
+                            {
+                                <option value="@m.FolderName">@m.Name</option>
+                            }
+                        </select>
+                        <button class="btn btn-outline-secondary" @onclick="RefreshModels" title="Re-scan the models folder">↻</button>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Confidence threshold</label>
+                    <input type="number" min="0" max="1" step="0.05" class="form-control" @bind="Cfg.S.AiTaggerThreshold" />
+                    <div class="form-text">0–1. Higher = fewer, safer tags.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">Destination tag service</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label">Write AI tags to</label>
+                    <select class="form-select" @bind="Cfg.S.AiTagServiceKey">
+                        <option value="">(auto-detect a service named "ai_tags")</option>
+                        @foreach (var svc in Cfg.TagServices)
+                        {
+                            <option value="@svc.Key">@svc.Name</option>
+                        }
+                    </select>
+                    <div class="form-text">AI-predicted tags are kept separate from your booru tag service.</div>
+                </div>
+                <div class="col-md-6">
+                    <div class="form-check form-switch mb-1">
+                        <input class="form-check-input" type="checkbox" role="switch" id="aimarker" @bind="Cfg.S.AiAddMarkerTag" />
+                        <label class="form-check-label" for="aimarker">Also add a marker tag to AI-tagged files</label>
+                    </div>
+                    <input class="form-control form-control-sm" @bind="Cfg.S.AiMarkerTag" disabled="@(!Cfg.S.AiAddMarkerTag)" placeholder="ai_tagged" />
+                    <div class="form-text">Written to the same service, so you can find everything the AI tagged.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">Automation</div>
+        <div class="card-body">
+            <div class="form-check form-switch mb-2">
+                <input class="form-check-input" type="checkbox" role="switch" id="aienabled" @bind="Cfg.S.AiTaggerEnabled" />
+                <label class="form-check-label fw-bold" for="aienabled">Enable AI tagging automation</label>
+            </div>
+            <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" id="aiauto" @bind="Cfg.S.AiTaggerAutoOnNotFound" disabled="@(!Cfg.S.AiTaggerEnabled)" />
+                <label class="form-check-label" for="aiauto">Auto-tag with the local model when a search finds no source ("not found")</label>
+            </div>
+            <div class="small text-secondary mt-2">
+                Runs in the background <a href="monitor">Monitor</a> on genuine <strong>not-found</strong> results only —
+                never on rate-limited ones (a curated booru match may still exist, so those are retried instead).
+                Writes to the AI tag service above. Manual AI tagging on the dashboard works regardless of this switch.
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">AI tag whitelist <span class="text-secondary small">— independent of the booru whitelist</span></div>
+        <div class="card-body">
+            <div class="form-check form-switch mb-2">
+                <input class="form-check-input" type="checkbox" role="switch" id="aiusewl" @bind="Cfg.S.AiTaggerUseWhitelist" />
+                <label class="form-check-label" for="aiusewl">Only keep AI tags on this whitelist</label>
+            </div>
+            <p class="small text-secondary mb-1">
+                Same syntax as the booru whitelist: one entry per line — <code>namespace:*</code>,
+                <code>namespace:value</code>, or a bare <code>value</code>. Defaults to character and series only.
+            </p>
+            <textarea class="form-control font-monospace" rows="5" placeholder="@WhitelistPlaceholder"
+                      @bind="Cfg.AiWhitelistText" disabled="@(!Cfg.S.AiTaggerUseWhitelist)"></textarea>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">AI ignored tags</div>
+        <div class="card-body">
+            <p class="small text-secondary mb-1">AI tags listed here (exact namespaced form, one per line) are never written.</p>
+            <textarea class="form-control font-monospace" rows="4" @bind="Cfg.AiIgnoredsText"></textarea>
+        </div>
+    </div>
+}
+
 <div class="d-flex align-items-center gap-2 mb-5">
     <button class="btn btn-primary" @onclick="SaveAll">Save settings</button>
     @if (!string.IsNullOrEmpty(Cfg.StatusMessage))
@@ -363,7 +470,10 @@
         ("sources", "Sources"),
         ("tagging", "Tagging"),
         ("automation", "Automation"),
+        ("ai", "AI tagging"),
     };
+
+    private const string WhitelistPlaceholder = "character:*\ncreator:*\nseries:*";
 
     // Blazor's built-in @bind converters don't cover byte/sbyte, so numeric byte
     // settings are surfaced through int wrappers.
@@ -439,6 +549,30 @@
         Hatate.RetryMethod.OtherEngine => "Retry with the other engine",
         _ => m.ToString(),
     };
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Populate the AI-tag service picker (best-effort; ignored if Hydrus is down).
+        try { await Cfg.LoadTagServicesAsync(); } catch { }
+    }
+
+    // The AI model select: falls back to the first installed model when nothing is
+    // explicitly chosen yet (matches the runtime auto-resolution).
+    private string AiModelValue
+    {
+        get
+        {
+            string sel = Cfg.S.AiTaggerModel;
+            if (!string.IsNullOrEmpty(sel) && Tagger.AvailableModels.Any(m => m.FolderName == sel))
+            {
+                return sel;
+            }
+            return Tagger.AvailableModels.Count > 0 ? Tagger.AvailableModels[0].FolderName : string.Empty;
+        }
+        set => Cfg.S.AiTaggerModel = value ?? string.Empty;
+    }
+
+    private void RefreshModels() => Tagger.RefreshModels();
 
     private void SaveAll() => Cfg.Save();
 

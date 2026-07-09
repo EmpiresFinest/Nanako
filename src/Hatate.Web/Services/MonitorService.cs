@@ -18,6 +18,7 @@ namespace Hatate.Web.Services;
 public sealed class MonitorService : BackgroundService
 {
     private readonly CaseTwoReconciler reconciler;
+    private readonly AiTaggingService aiTagging;
 
     private readonly object logGate = new();
     private readonly LinkedList<string> log = new();
@@ -25,9 +26,10 @@ public sealed class MonitorService : BackgroundService
     private volatile bool runNowRequested;
     private DateTime nextRunUtc;
 
-    public MonitorService(CaseTwoReconciler reconciler)
+    public MonitorService(CaseTwoReconciler reconciler, AiTaggingService aiTagging)
     {
         this.reconciler = reconciler;
+        this.aiTagging = aiTagging;
     }
 
     public event Action? Changed;
@@ -105,7 +107,7 @@ public sealed class MonitorService : BackgroundService
         bool tagOnly = Options.Default.MonitorTagOnly;
         string processingTag = (Options.Default.ProcessingTag ?? string.Empty).Trim();
 
-        int searched = 0, found = 0, notfound = 0, sent = 0, rateLimited = 0, tagged = 0;
+        int searched = 0, found = 0, notfound = 0, sent = 0, rateLimited = 0, tagged = 0, aiTagged = 0;
 
         // Fresh search engine per pass: resets the internal stop flag (a prior SauceNAO
         // daily-limit must not poison later passes) and reloads the whitelist/ignoreds.
@@ -235,6 +237,36 @@ public sealed class MonitorService : BackgroundService
                     await App.hydrusApi.AddTagsForFile(result.Local.Hash, new[] { terminal.Trim() });
                 }
 
+                // Local AI tagging failover: on a genuine NOT-FOUND, optionally predict tags
+                // from the image and write them to the ai_tags service. Never on rate-limited
+                // (those broke the pass above) — a curated booru match may still exist.
+                if (!result.Found
+                    && Options.Default.AiTaggerEnabled
+                    && Options.Default.AiTaggerAutoOnNotFound
+                    && this.aiTagging.ResolveModel() != null)
+                {
+                    if (dry)
+                    {
+                        this.AddLog($"Would AI-tag (not found): file {result.HydrusFileId}.");
+                    }
+                    else
+                    {
+                        try
+                        {
+                            int n = await this.aiTagging.PredictAndSendAsync(result, ct);
+                            if (n > 0)
+                            {
+                                aiTagged++;
+                                this.AddLog($"AI-tagged {n} tag(s) → ai_tags (not found).");
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            this.AddLog("AI tagging error: " + ex.Message);
+                        }
+                    }
+                }
+
                 await this.PaceAsync(ct);
             }
 
@@ -247,6 +279,7 @@ public sealed class MonitorService : BackgroundService
             this.LastRunSummary = tagOnly
                 ? $"{tagged} tagged (tag-only)" + (dry ? " (dry-run — nothing written)" : string.Empty)
                 : $"{searched} searched · {found} found · {notfound} not found · {sent} sent · {rateLimited} rate-limited"
+                    + (aiTagged > 0 ? $" · {aiTagged} AI-tagged" : string.Empty)
                     + (dry ? " (dry-run — nothing written)" : string.Empty);
             this.AddLog("Pass complete: " + this.LastRunSummary);
         }

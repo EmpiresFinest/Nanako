@@ -80,13 +80,37 @@ public sealed class SettingsService
     /// <summary>Ignored tags, one per line (their exact namespaced form).</summary>
     public string IgnoredsText { get; set; } = string.Empty;
 
+    /// <summary>AI-tag whitelist, independent of the booru flow (ai_alloweds.txt).</summary>
+    public string AiWhitelistText { get; set; } = string.Empty;
+
+    /// <summary>AI-tag ignored list, independent of the booru flow (ai_ignoreds.txt).</summary>
+    public string AiIgnoredsText { get; set; } = string.Empty;
+
     private static string AllowedsPath => Path.Combine(Options.ConfigDirectory, "alloweds.txt");
     private static string IgnoredsPath => Path.Combine(Options.ConfigDirectory, "ignoreds.txt");
+    private static string AiAllowedsPath => Path.Combine(Options.ConfigDirectory, "ai_alloweds.txt");
+    private static string AiIgnoredsPath => Path.Combine(Options.ConfigDirectory, "ai_ignoreds.txt");
 
     private void LoadFilterFiles()
     {
         this.WhitelistText = File.Exists(AllowedsPath) ? File.ReadAllText(AllowedsPath) : string.Empty;
         this.IgnoredsText = File.Exists(IgnoredsPath) ? File.ReadAllText(IgnoredsPath) : string.Empty;
+        this.AiWhitelistText = File.Exists(AiAllowedsPath) ? File.ReadAllText(AiAllowedsPath) : string.Empty;
+        this.AiIgnoredsText = File.Exists(AiIgnoredsPath) ? File.ReadAllText(AiIgnoredsPath) : string.Empty;
+    }
+
+    /// <summary>Writable Hydrus tag services (for the AI-tag service picker).</summary>
+    public List<HydrusService> TagServices { get; } = new();
+
+    /// <summary>Load the writable tag services so the AI-tag destination can be picked.</summary>
+    public async Task LoadTagServicesAsync()
+    {
+        this.TagServices.Clear();
+
+        foreach (var kv in await App.hydrusApi.GetTagServicesAsync())
+        {
+            this.TagServices.Add(new HydrusService(kv.Key, kv.Value));
+        }
     }
 
     /*
@@ -110,6 +134,8 @@ public sealed class SettingsService
         Directory.CreateDirectory(Options.ConfigDirectory);
         File.WriteAllLines(AllowedsPath, SplitLines(this.WhitelistText));
         File.WriteAllLines(IgnoredsPath, SplitLines(this.IgnoredsText));
+        File.WriteAllLines(AiAllowedsPath, SplitLines(this.AiWhitelistText));
+        File.WriteAllLines(AiIgnoredsPath, SplitLines(this.AiIgnoredsText));
         this.session.ReloadFilterLists();
 
         this.StatusMessage = "Settings saved.";
