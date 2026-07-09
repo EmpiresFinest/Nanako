@@ -20,6 +20,10 @@
                     {
                         <span class="badge bg-warning text-dark">Enabled · DRY-RUN</span>
                     }
+                    else if (Mon.TagOnly)
+                    {
+                        <span class="badge bg-primary">Enabled · LIVE — tag-only</span>
+                    }
                     else
                     {
                         <span class="badge bg-danger">Enabled · LIVE — writes to Hydrus</span>
@@ -62,11 +66,26 @@
                 </div>
                 <div class="small text-secondary">Dry-run detects + searches candidates but writes nothing. Turn off to actually tag/send.</div>
             </div>
-            <div class="col-md-4 small text-secondary">
-                Detects inbox files with <strong>no tags and no URLs</strong>, tags each <code>@Opt.Default.ProcessingTag</code>,
-                searches it, sends the result, and always applies a found / not-found tag so it's never reprocessed.
-                Interval and batch size are in <a href="settings">Settings → Automation</a>.
+            <div class="col-md-4">
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" id="mon-tagonly"
+                           checked="@Mon.TagOnly" @onchange="ToggleTagOnly" />
+                    <label class="form-check-label fw-bold" for="mon-tagonly">Tag only (no search)</label>
+                </div>
+                <div class="small text-secondary">Just stamps <code>@Opt.Default.ProcessingTag</code> on new inbox files — no SauceNAO/IQDB lookup or send. Queues them for a later full or manual pass.</div>
             </div>
+        </div>
+
+        <div class="small text-secondary mt-3">
+            @if (Mon.TagOnly)
+            {
+                <text>Detects inbox files with <strong>no tags and no URLs</strong> and tags each <code>@Opt.Default.ProcessingTag</code>. It does <strong>not</strong> search or send anything.</text>
+            }
+            else
+            {
+                <text>Detects inbox files with <strong>no tags and no URLs</strong>, tags each <code>@Opt.Default.ProcessingTag</code>, searches it, sends the result, and always applies a found / not-found tag so it's never reprocessed.</text>
+            }
+            Interval and batch size are in <a href="settings">Settings → Automation</a>.
         </div>
     </div>
 </div>
@@ -109,6 +128,12 @@
     private void ToggleDryRun(ChangeEventArgs e)
     {
         Opt.Default.MonitorDryRun = (bool)(e.Value ?? false);
+        Opt.Default.Save();
+    }
+
+    private void ToggleTagOnly(ChangeEventArgs e)
+    {
+        Opt.Default.MonitorTagOnly = (bool)(e.Value ?? false);
         Opt.Default.Save();
     }
 

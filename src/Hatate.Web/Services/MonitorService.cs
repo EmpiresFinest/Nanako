@@ -38,6 +38,7 @@ public sealed class MonitorService : BackgroundService
 
     public bool Enabled => Options.Default.MonitorEnabled;
     public bool DryRun => Options.Default.MonitorDryRun;
+    public bool TagOnly => Options.Default.MonitorTagOnly;
     public int IntervalMinutes => Math.Max(1, Options.Default.MonitorIntervalMinutes);
     public DateTime? NextRunUtc => this.Enabled ? this.nextRunUtc : null;
 
@@ -101,9 +102,10 @@ public sealed class MonitorService : BackgroundService
         this.RaiseChanged();
 
         bool dry = this.DryRun;
+        bool tagOnly = Options.Default.MonitorTagOnly;
         string processingTag = (Options.Default.ProcessingTag ?? string.Empty).Trim();
 
-        int searched = 0, found = 0, notfound = 0, sent = 0, rateLimited = 0;
+        int searched = 0, found = 0, notfound = 0, sent = 0, rateLimited = 0, tagged = 0;
 
         // Fresh search engine per pass: resets the internal stop flag (a prior SauceNAO
         // daily-limit must not poison later passes) and reloads the whitelist/ignoreds.
@@ -111,7 +113,10 @@ public sealed class MonitorService : BackgroundService
 
         try
         {
-            this.AddLog(dry ? "Pass started (DRY-RUN — nothing will be written)." : "Pass started (LIVE).");
+            this.AddLog(dry
+                ? "Pass started (DRY-RUN — nothing will be written)."
+                : tagOnly ? "Pass started (LIVE — tag-only: stamping processing tag, no search/send)."
+                : "Pass started (LIVE).");
             App.hydrusApi.ResetUnreachableFlag();
 
             JArray? ids = await App.hydrusApi.SearchFiles(
@@ -156,6 +161,18 @@ public sealed class MonitorService : BackgroundService
 
                 if (!meta.IsImage)
                 {
+                    continue;
+                }
+
+                // Tag-only mode: just stamp the processing tag and move on — no thumbnail
+                // download, no search, no send. Queues the inbox for a later full/manual pass.
+                if (tagOnly)
+                {
+                    if (!dry && processingTag.Length > 0)
+                    {
+                        await App.hydrusApi.AddTagsForFile(meta.Hash, new[] { processingTag });
+                    }
+                    tagged++;
                     continue;
                 }
 
@@ -221,14 +238,16 @@ public sealed class MonitorService : BackgroundService
                 await this.PaceAsync(ct);
             }
 
-            if (!dry)
+            if (!dry && !tagOnly)
             {
                 string rec = await this.reconciler.ReconcileAsync(true);
                 this.AddLog(rec);
             }
 
-            this.LastRunSummary = $"{searched} searched · {found} found · {notfound} not found · {sent} sent · {rateLimited} rate-limited"
-                + (dry ? " (dry-run — nothing written)" : string.Empty);
+            this.LastRunSummary = tagOnly
+                ? $"{tagged} tagged (tag-only)" + (dry ? " (dry-run — nothing written)" : string.Empty)
+                : $"{searched} searched · {found} found · {notfound} not found · {sent} sent · {rateLimited} rate-limited"
+                    + (dry ? " (dry-run — nothing written)" : string.Empty);
             this.AddLog("Pass complete: " + this.LastRunSummary);
         }
         catch (Exception ex)

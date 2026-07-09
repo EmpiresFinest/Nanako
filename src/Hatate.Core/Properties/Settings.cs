@@ -198,6 +198,11 @@ namespace Hatate.Properties
 		// Maximum candidate files processed per pass (paces load / API usage).
 		public int MonitorBatchSize { get; set; } = 25;
 
+		// When true the monitor ONLY stamps candidate files with the processing tag —
+		// it does not search SauceNAO/IQDB or send any results. Useful to queue up the
+		// inbox for a later (manual or full) pass without touching the search engines.
+		public bool MonitorTagOnly { get; set; } = false;
+
 		#endregion
 
 		#region Better-image rules
