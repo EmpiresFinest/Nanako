@@ -1,0 +1,24 @@
+# Build artifacts (never copy host builds into the image context)
+**/bin/
+**/obj/
+
+# Local dev state & secrets — NEVER goes into the image
+.localdev/
+
+# Tooling / IDE / VCS
+.git/
+.gitignore
+.gitattributes
+.github/
+.vs/
+.vscode/
+.idea/
+**/*.user
+
+# Not needed to build the app
+tools/
+scratchpad/
+run-dev.cmd
+README.md
+deploy/
+**/.DS_Store
