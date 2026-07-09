@@ -244,6 +244,42 @@ namespace Hatate
 		}
 
 		/// <summary>
+		/// Add tags to a file targeting an EXPLICIT tag service by key (e.g. the user's
+		/// "ai_tags" service), independent of the main tag service configured for the
+		/// booru flow. Always uses the modern service_keys form. Used by the local AI
+		/// tagger so predicted tags stay separate from curated booru tags.
+		/// </summary>
+		public async Task<bool> AddTagsForFileToService(string fileHash, System.Collections.Generic.IEnumerable<string> tags, string tagServiceKey)
+		{
+			if (string.IsNullOrEmpty(fileHash) || string.IsNullOrEmpty(tagServiceKey) || tags == null) {
+				return false;
+			}
+
+			System.Collections.Generic.List<Tag> tagObjects = new System.Collections.Generic.List<Tag>();
+
+			foreach (string tag in tags) {
+				if (!string.IsNullOrWhiteSpace(tag)) {
+					tagObjects.Add(new Tag(tag.Trim(), true));
+				}
+			}
+
+			if (tagObjects.Count < 1) {
+				return false;
+			}
+
+			string postData = (@"{
+				""hash"": """ + fileHash + @""",
+				""service_keys_to_actions_to_tags"": {
+					""" + tagServiceKey + @""": {
+						""0"": [" + this.TagsListToString(tagObjects) + @"]
+					}
+				}
+			}");
+
+			return await this.PostRequestAsync("/add_tags/add_tags", postData) != null;
+		}
+
+		/// <summary>
 		/// Send a single URL to Hydrus.
 		/// </summary>
 		public async Task<bool> SendUrl(Result result, string url)
@@ -314,6 +350,30 @@ namespace Hatate
 		public Task<string> DownloadThumbnailAsync(HydrusMetadata hydrusMetadata, string thumbsDir)
 		{
 			return this.DownloadThumbnail(hydrusMetadata, thumbsDir);
+		}
+
+		/// <summary>
+		/// Retrieve a file's FULL image bytes (not the thumbnail). Used by the local AI
+		/// tagger, which needs real resolution — Hydrus thumbnails are too small for
+		/// accurate predictions. Returns null on failure.
+		/// </summary>
+		public async Task<byte[]> GetFileBytesAsync(string fileId)
+		{
+			if (string.IsNullOrEmpty(fileId)) {
+				return null;
+			}
+
+			try {
+				HttpRequestMessage request = this.CreateRequest(HttpMethod.Get, "/get_files/file?file_id=" + fileId);
+
+				using (HttpResponseMessage response = await httpClient.SendAsync(request)) {
+					response.EnsureSuccessStatusCode();
+
+					return await response.Content.ReadAsByteArrayAsync();
+				}
+			} catch {
+				return null;
+			}
 		}
 
 		/// <summary>
@@ -744,6 +804,44 @@ namespace Hatate
 			dynamic parsed = JObject.Parse(json);
 
 			return parsed.metadata;
+		}
+
+		/// <summary>
+		/// List the WRITABLE tag services (local tag services + tag repositories) as
+		/// (name, key) pairs — for the AI-tag service picker and auto-resolution. Excludes
+		/// the virtual "all_known_tags" (not a write target).
+		/// </summary>
+		public async Task<System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>>> GetTagServicesAsync()
+		{
+			var services = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>>();
+			JObject all = await this.GetServices();
+
+			if (all == null) {
+				return services;
+			}
+
+			foreach (var category in all) {
+				string cat = (string)category.Key;
+
+				if (cat != "local_tags" && cat != "tag_repositories") {
+					continue;
+				}
+
+				if (!(category.Value is JArray arr)) {
+					continue;
+				}
+
+				foreach (JObject service in arr) {
+					string name = (string)service.GetValue("name");
+					string key = (string)service.GetValue("service_key");
+
+					if (!string.IsNullOrEmpty(key)) {
+						services.Add(new System.Collections.Generic.KeyValuePair<string, string>(name, key));
+					}
+				}
+			}
+
+			return services;
 		}
 
 		/// <summary>
