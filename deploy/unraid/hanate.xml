@@ -1,15 +1,15 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>Hanate</Name>
-  <Repository>hanate:latest</Repository>
-  <Registry/>
+  <Repository>ghcr.io/empiresfinest/hanate:latest</Repository>
+  <Registry>https://ghcr.io/empiresfinest/hanate</Registry>
   <Network>bridge</Network>
   <MyIP/>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
   <Support>https://github.com/EmpiresFinest/Hanate</Support>
   <Project>https://github.com/EmpiresFinest/Hanate</Project>
-  <Overview>Hanate is a self-hosted Blazor web UI that tags images in your Hydrus client. It queries SauceNAO/IQDB for booru matches, lets you review and send tags/URLs back to Hydrus, runs a background inbox monitor, and can fall back to a local ONNX AI tagger (WD14 / PixAI / Camie models) when no source match is found. Single-user tool; keep it on your LAN. Build the image locally on the server first (see the Support link for the Dockerfile), then add this template.</Overview>
+  <Overview>Hanate is a self-hosted Blazor web UI that tags images in your Hydrus client. It queries SauceNAO/IQDB for booru matches, lets you review and send tags/URLs back to Hydrus, runs a background inbox monitor, and can fall back to a local ONNX AI tagger (WD14 / PixAI / Camie models) when no source match is found. Single-user tool; keep it on your LAN. The image is published to GHCR (ghcr.io/empiresfinest/hanate) and pulled automatically — no local build needed.</Overview>
   <Category>MediaApp:Other Tools: Productivity:</Category>
   <WebUI>http://[IP]:[PORT:5099]/</WebUI>
   <TemplateURL/>

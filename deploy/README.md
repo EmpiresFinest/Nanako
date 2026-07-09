@@ -1,20 +1,34 @@
 # Deploying Hanate (Docker / Unraid)
 
-Hanate ships as a single Linux container. Docker isn't installed on the dev
-machine, so the image is built **on the Unraid server** (or any Docker host).
+Hanate ships as a single Linux container. **You don't build it** — GitHub
+Actions builds the `linux/amd64` image on every push to `main` and publishes it
+to the GitHub Container Registry (GHCR) at:
 
-## 1. Build the image
-
-From the repo root (where the `Dockerfile` is):
-
-```sh
-docker build -t hanate:latest .
+```
+ghcr.io/empiresfinest/hanate:latest
 ```
 
-This produces a `linux/amd64` image (~250 MB) with the .NET 8 runtime, the app,
-and the OpenMP library the ONNX Runtime needs.
+Unraid (or any Docker host) just pulls it. Nothing to install on the server or
+your PC.
 
-## 2. Run it
+> **One-time setup:** the GHCR package must be reachable by your server.
+> - **Public package (simplest):** on GitHub → your profile → **Packages** →
+>   `hanate` → **Package settings** → **Change visibility → Public**. The image
+>   holds no secrets (your Hydrus key lives in the mounted `/config` volume, not
+>   the image), so public is safe. Then Unraid pulls with no credentials.
+> - **Private package:** create a GitHub Personal Access Token with
+>   `read:packages` and add it under Unraid **Settings → Docker → Registry**
+>   (or `docker login ghcr.io`).
+
+## 1. Run it
+
+### Unraid template (recommended)
+
+Copy [`unraid/hanate.xml`](unraid/hanate.xml) to
+`/boot/config/plugins/dockerMan/templates-user/hanate.xml` on the server, then
+**Docker → Add Container → Template: Hanate**. It points at the GHCR image and
+maps the three volumes and the web port for you. To grab a newer build later,
+use the container's **Force update**.
 
 ### Quick `docker run`
 
@@ -25,18 +39,15 @@ docker run -d --name hanate \
   -v /mnt/user/appdata/hanate/data:/data \
   -v /mnt/user/appdata/hanate/models:/models \
   --restart unless-stopped \
-  hanate:latest
+  ghcr.io/empiresfinest/hanate:latest
 ```
 
 Then open `http://<server-ip>:5099/`.
 
-### Unraid template
+### Building it yourself (optional)
 
-Copy [`unraid/hanate.xml`](unraid/hanate.xml) to
-`/boot/config/plugins/dockerMan/templates-user/hanate.xml` on the server, then
-**Docker → Add Container → Template: Hanate**. It maps the three volumes and the
-web port for you. (The template references the locally-built `hanate:latest`, so
-build step 1 first.)
+You never need to, but the `Dockerfile` at the repo root works with a plain
+`docker build -t hanate:latest .` on any Docker host.
 
 ## 3. Volumes
 
