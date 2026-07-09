@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Hatate;
 using Hatate.Tagging;
+using Newtonsoft.Json.Linq;
 using Options = Hatate.Properties.Settings;
 
 namespace Hatate.Web.Services
@@ -168,6 +169,114 @@ namespace Hatate.Web.Services
 			bool ok = await this.SendAsync(result, predicted, ct);
 
 			return ok ? predicted.Count : 0;
+		}
+
+		/// <summary>Outcome of one not-found AI sweep pass.</summary>
+		public sealed class NotFoundSweepResult
+		{
+			/// <summary>Not-found files still lacking the AI marker (the current backlog size).</summary>
+			public int Backlog { get; set; }
+
+			/// <summary>Files this pass actually handled (batch-limited).</summary>
+			public int Processed { get; set; }
+
+			/// <summary>Total AI tags written across the handled files.</summary>
+			public int TagsWritten { get; set; }
+		}
+
+		/// <summary>
+		/// AI-tag files that carry the "not found" tag but have not been AI-processed yet, and
+		/// write the survivors to the ai_tags service. Keys on the <c>NotfoundTag</c>, so it
+		/// covers a pre-existing backlog AND any file the user tags "hatate:not found" by hand
+		/// in Hydrus — not just files that became not-found in this pass. The AI marker tag is
+		/// the durable "already processed" sentinel: it is stamped on every swept file (even
+		/// when the model yields zero surviving tags), so nothing is ever reprocessed. Not
+		/// restricted to the inbox. Honors <paramref name="dry"/> (reports, writes nothing).
+		/// </summary>
+		public async Task<NotFoundSweepResult> SweepNotFoundAsync(int batch, bool dry, Action<string> log = null, CancellationToken ct = default)
+		{
+			var outcome = new NotFoundSweepResult();
+
+			string model = this.ResolveModel();
+			string serviceKey = await this.ResolveServiceKeyAsync();
+
+			if (string.IsNullOrEmpty(model) || string.IsNullOrEmpty(serviceKey)) {
+				return outcome;
+			}
+
+			string marker = (Options.Default.AiMarkerTag ?? string.Empty).Trim();
+			if (marker.Length == 0) {
+				marker = "ai_tagged";
+			}
+
+			string notFound = (Options.Default.NotfoundTag ?? string.Empty).Trim();
+			if (notFound.Length == 0) {
+				notFound = "hatate:not found";
+			}
+
+			// Candidates: files tagged not-found that do NOT yet carry the AI marker. The marker
+			// is our processed-sentinel, so this naturally covers the backlog and hand-tagged
+			// files and never reprocesses. Searched across all files (not just the inbox).
+			JArray ids = await App.hydrusApi.SearchFiles(new[] { notFound, "-" + marker }, inbox: false, archive: false);
+
+			if (ids == null || App.hydrusApi.Unreachable || ids.Count == 0) {
+				return outcome;
+			}
+
+			outcome.Backlog = ids.Count;
+
+			if (batch < 1) {
+				batch = 1;
+			}
+
+			JArray take = ids.Count > batch ? new JArray(ids.Take(batch)) : ids;
+
+			// Dry-run: report the backlog + how many we'd handle, write nothing.
+			if (dry) {
+				outcome.Processed = take.Count;
+				return outcome;
+			}
+
+			JArray metas = await App.hydrusApi.GetFilesMetadata(take);
+
+			if (metas == null || App.hydrusApi.Unreachable) {
+				return outcome;
+			}
+
+			foreach (JToken token in metas) {
+				if (ct.IsCancellationRequested || App.hydrusApi.Unreachable) {
+					break;
+				}
+
+				var meta = new HydrusMetadata(token);
+
+				if (!meta.IsImage) {
+					continue;
+				}
+
+				var result = new Result("ai-sweep:" + meta.Hash);
+				result.SetHydrusMetadata(meta);
+
+				try {
+					IReadOnlyList<PredictedTag> predicted = await this.PredictAsync(result, ct);
+					bool ok = predicted.Count > 0 && await this.SendAsync(result, predicted, ct);
+
+					// Stamp the marker regardless of yield so this file is not reconsidered on
+					// a later pass (a zero-tag result still counts as "processed").
+					await App.hydrusApi.AddTagsForFileToService(meta.Hash, new[] { marker }, serviceKey);
+
+					outcome.Processed++;
+
+					if (ok) {
+						outcome.TagsWritten += predicted.Count;
+						log?.Invoke($"AI-tagged {predicted.Count} tag(s) → ai_tags (not-found file {meta.FileId}).");
+					}
+				} catch (Exception ex) {
+					log?.Invoke("AI sweep error on file " + meta.FileId + ": " + ex.Message);
+				}
+			}
+
+			return outcome;
 		}
 	}
 }

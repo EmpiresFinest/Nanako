@@ -14,6 +14,11 @@ namespace Hatate.Web.Services;
 /// dashboard flow works whether or not this is enabled. Two safety gates, both persisted:
 /// <c>MonitorEnabled</c> (off by default) and <c>MonitorDryRun</c> (on by default — detect
 /// + search but write nothing, so the first runs can be observed).
+///
+/// When local AI tagging is enabled with auto-on-not-found, each pass also runs an AI sweep
+/// that keys on the "not found" TAG (see <see cref="AiTaggingService.SweepNotFoundAsync"/>):
+/// it AI-tags any not-found file lacking the AI marker — covering the backlog and files the
+/// user tags "hatate:not found" by hand in Hydrus, not just files that go not-found this pass.
 /// </summary>
 public sealed class MonitorService : BackgroundService
 {
@@ -136,13 +141,15 @@ public sealed class MonitorService : BackgroundService
                 return;
             }
 
+            // No 0-tag candidates does NOT mean there's nothing to do: the AI not-found
+            // sweep below keys on the "not found" tag and may still have backlog/hand-tagged
+            // files to process. So we skip the main loop but fall through to the sweep.
             if (ids.Count == 0)
             {
                 this.AddLog("No new inbox files (0 tags).");
-                this.LastRunSummary = "No candidates.";
-                return;
             }
-
+            else
+            {
             int batch = Math.Max(1, Options.Default.MonitorBatchSize);
             JArray take = ids.Count > batch ? new JArray(ids.Take(batch)) : ids;
             this.AddLog($"{ids.Count} candidate(s); processing {take.Count} this pass.");
@@ -241,36 +248,6 @@ public sealed class MonitorService : BackgroundService
                     await App.hydrusApi.AddTagsForFile(result.Local.Hash, new[] { terminal.Trim() });
                 }
 
-                // Local AI tagging failover: on a genuine NOT-FOUND, optionally predict tags
-                // from the image and write them to the ai_tags service. Never on rate-limited
-                // (those broke the pass above) — a curated booru match may still exist.
-                if (!result.Found
-                    && Options.Default.AiTaggerEnabled
-                    && Options.Default.AiTaggerAutoOnNotFound
-                    && this.aiTagging.ResolveModel() != null)
-                {
-                    if (dry)
-                    {
-                        this.AddLog($"Would AI-tag (not found): file {result.HydrusFileId}.");
-                    }
-                    else
-                    {
-                        try
-                        {
-                            int n = await this.aiTagging.PredictAndSendAsync(result, ct);
-                            if (n > 0)
-                            {
-                                aiTagged++;
-                                this.AddLog($"AI-tagged {n} tag(s) → ai_tags (not found).");
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            this.AddLog("AI tagging error: " + ex.Message);
-                        }
-                    }
-                }
-
                 await this.PaceAsync(ct);
             }
 
@@ -279,12 +256,49 @@ public sealed class MonitorService : BackgroundService
                 string rec = await this.reconciler.ReconcileAsync(true);
                 this.AddLog(rec);
             }
+            } // end else (had 0-tag candidates)
 
-            this.LastRunSummary = tagOnly
-                ? $"{tagged} tagged (tag-only)" + (dry ? " (dry-run — nothing written)" : string.Empty)
-                : $"{searched} searched · {found} found · {notfound} not found · {sent} sent · {rateLimited} rate-limited"
-                    + (aiTagged > 0 ? $" · {aiTagged} AI-tagged" : string.Empty)
-                    + (dry ? " (dry-run — nothing written)" : string.Empty);
+            // Local AI failover sweep: AI-tag files marked "not found" that haven't been
+            // AI-processed yet. Keys on the not-found TAG (not this pass's search result), so
+            // it also picks up the backlog and any file the user tags "hatate:not found" by
+            // hand in Hydrus. Runs whether or not tag-only mode is on.
+            if (Options.Default.AiTaggerEnabled
+                && Options.Default.AiTaggerAutoOnNotFound
+                && this.aiTagging.ResolveModel() != null)
+            {
+                try
+                {
+                    AiTaggingService.NotFoundSweepResult sweep = await this.aiTagging.SweepNotFoundAsync(
+                        Math.Max(1, Options.Default.MonitorBatchSize), dry, this.AddLog, ct);
+
+                    if (sweep.Backlog > 0)
+                    {
+                        aiTagged = sweep.Processed;
+                        this.AddLog(dry
+                            ? $"AI sweep (dry-run): {sweep.Backlog} not-found file(s) await AI tags; would process {sweep.Processed} this pass."
+                            : $"AI sweep: {sweep.Processed}/{sweep.Backlog} not-found file(s) processed; {sweep.TagsWritten} tag(s) → ai_tags.");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    this.AddLog("AI sweep error: " + ex.Message);
+                }
+            }
+
+            if (ids.Count == 0 && aiTagged == 0)
+            {
+                this.LastRunSummary = "No candidates.";
+            }
+            else
+            {
+                this.LastRunSummary = tagOnly
+                    ? $"{tagged} tagged (tag-only)"
+                        + (aiTagged > 0 ? $" · {aiTagged} AI-tagged" : string.Empty)
+                        + (dry ? " (dry-run — nothing written)" : string.Empty)
+                    : $"{searched} searched · {found} found · {notfound} not found · {sent} sent · {rateLimited} rate-limited"
+                        + (aiTagged > 0 ? $" · {aiTagged} AI-tagged" : string.Empty)
+                        + (dry ? " (dry-run — nothing written)" : string.Empty);
+            }
             this.AddLog("Pass complete: " + this.LastRunSummary);
         }
         catch (Exception ex)

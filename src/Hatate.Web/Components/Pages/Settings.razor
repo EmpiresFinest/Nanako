@@ -417,12 +417,16 @@
             </div>
             <div class="form-check form-switch">
                 <input class="form-check-input" type="checkbox" role="switch" id="aiauto" @bind="Cfg.S.AiTaggerAutoOnNotFound" disabled="@(!Cfg.S.AiTaggerEnabled)" />
-                <label class="form-check-label" for="aiauto">Auto-tag with the local model when a search finds no source ("not found")</label>
+                <label class="form-check-label" for="aiauto">Auto-tag files carrying the "@Cfg.S.NotfoundTag" tag with the local model</label>
             </div>
             <div class="small text-secondary mt-2">
-                Runs in the background <a href="monitor">Monitor</a> on genuine <strong>not-found</strong> results only —
-                never on rate-limited ones (a curated booru match may still exist, so those are retried instead).
-                Writes to the AI tag service above. Manual AI tagging on the dashboard works regardless of this switch.
+                Each background <a href="monitor">Monitor</a> pass sweeps files tagged
+                <code>@Cfg.S.NotfoundTag</code> that haven't been AI-tagged yet and writes tags to the AI service above.
+                Because it keys on the <strong>tag</strong>, it also covers your existing backlog and any file you
+                add <code>@Cfg.S.NotfoundTag</code> to by hand in Hydrus — not just files that go not-found during a pass.
+                The AI marker tag <code>@Cfg.S.AiMarkerTag</code> is stamped on every swept file so nothing is reprocessed
+                (rate-limited searches never trigger AI — a curated booru match may still exist). Batch size per pass is
+                the Monitor batch size. Manual AI tagging on the dashboard works regardless of this switch.
             </div>
         </div>
     </div>
