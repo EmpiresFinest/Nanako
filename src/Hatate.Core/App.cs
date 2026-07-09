@@ -36,6 +36,16 @@ namespace Hatate
 			?? Path.Combine(AppContext.BaseDirectory, "data");
 
 		/// <summary>
+		/// Directory holding installed local AI tagging models (each a subfolder with
+		/// info.json + model.onnx/.ort + selected_tags.csv). Configurable via the
+		/// HATATE_MODELS_DIR environment variable (a mapped volume in the container so
+		/// large models persist across image updates); defaults to a "models" folder.
+		/// </summary>
+		public static string ModelsDirectory { get; set; } =
+			Environment.GetEnvironmentVariable("HATATE_MODELS_DIR")
+			?? Path.Combine(AppContext.BaseDirectory, "models");
+
+		/// <summary>
 		/// Initialize global state. Call once at startup.
 		/// </summary>
 		public static void Init()

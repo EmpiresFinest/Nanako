@@ -9,9 +9,21 @@ Options.ConfigDirectory = Environment.GetEnvironmentVariable("HATATE_CONFIG_DIR"
     ?? Path.Combine(AppContext.BaseDirectory, "config");
 HApp.DataDirectory = Environment.GetEnvironmentVariable("HATATE_DATA_DIR")
     ?? Path.Combine(AppContext.BaseDirectory, "data");
+HApp.ModelsDirectory = Environment.GetEnvironmentVariable("HATATE_MODELS_DIR")
+    ?? Path.Combine(AppContext.BaseDirectory, "models");
 
 Directory.CreateDirectory(Options.ConfigDirectory);
 Directory.CreateDirectory(HApp.DataDirectory);
+Directory.CreateDirectory(HApp.ModelsDirectory);
+
+// Seed the AI tagger's whitelist on first run with the user's primary use — only
+// character:* and series:* tags pass by default (independent of the booru flow's
+// whitelist). They can edit ai_alloweds.txt / ai_ignoreds.txt later.
+string aiAllowedsPath = Path.Combine(Options.ConfigDirectory, "ai_alloweds.txt");
+if (!File.Exists(aiAllowedsPath))
+{
+    File.WriteAllText(aiAllowedsPath, "character:*\r\nseries:*\r\n");
+}
 
 // First-run migration: if there's no settings.json yet but a WPF user.config is
 // pointed at via HATATE_IMPORT_USERCONFIG, import the user's existing settings.
@@ -40,6 +52,9 @@ builder.Services.AddRazorComponents()
 builder.Services.AddSingleton<CaseTwoReconciler>();
 builder.Services.AddSingleton<SearchSession>();
 builder.Services.AddSingleton<SettingsService>();
+
+// Local AI tagger — singleton so loaded ONNX sessions are cached for the app's life.
+builder.Services.AddSingleton<Hatate.Tagging.ILocalTagger, Hatate.Tagging.OnnxLocalTagger>();
 
 // Background inbox monitor (singleton + hosted service so the UI can read/drive it).
 builder.Services.AddSingleton<MonitorService>();

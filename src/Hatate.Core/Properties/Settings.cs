@@ -205,6 +205,38 @@ namespace Hatate.Properties
 
 		#endregion
 
+		#region Local AI tagging
+
+		// Master switch for the local AI tagger feature (manual + automation).
+		public bool AiTaggerEnabled { get; set; } = false;
+
+		// Folder name (under HATATE_MODELS_DIR) of the currently selected model.
+		public string AiTaggerModel { get; set; } = "";
+
+		// Confidence threshold (0..1). Tags predicted above this are kept.
+		public double AiTaggerThreshold { get; set; } = 0.35;
+
+		// When true, run the AI tagger automatically on a genuine "not found" result
+		// (never on rate-limited — a curated booru result may still exist). Manual
+		// tagging works regardless of this flag.
+		public bool AiTaggerAutoOnNotFound { get; set; } = false;
+
+		// Hydrus tag service key that AI-predicted tags are written to (e.g. the
+		// user's existing "ai_tags" service), kept separate from the main tag service.
+		public string AiTagServiceKey { get; set; } = "";
+
+		// When true, also add a marker tag (below) to any file the AI tagger tags,
+		// so AI-tagged files are easy to find.
+		public bool AiAddMarkerTag { get; set; } = false;
+		public string AiMarkerTag { get; set; } = "ai_tagged";
+
+		// Independent whitelist/ignoreds for AI tags (separate files + toggle from the
+		// main lookup flow). Same entry syntax: "namespace:*", "namespace:value", or
+		// bare "value". Files live in the config dir as ai_alloweds.txt / ai_ignoreds.txt.
+		public bool AiTaggerUseWhitelist { get; set; } = true;
+
+		#endregion
+
 		#region Better-image rules
 
 		public byte BetterImageRules_PreferedFileFormat { get; set; } = 1;

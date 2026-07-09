@@ -16,6 +16,7 @@ cd /d "%~dp0"
 set "PATH=%LOCALAPPDATA%\Microsoft\dotnet;%PATH%"
 set "HATATE_CONFIG_DIR=%~dp0.localdev\config"
 set "HATATE_DATA_DIR=%~dp0.localdev\data"
+set "HATATE_MODELS_DIR=%~dp0.localdev\models"
 set "ASPNETCORE_ENVIRONMENT=Development"
 
 REM First-run settings import source (only used if no settings.json exists yet).
