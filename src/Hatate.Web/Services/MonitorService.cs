@@ -17,7 +17,6 @@ namespace Hatate.Web.Services;
 /// </summary>
 public sealed class MonitorService : BackgroundService
 {
-    private readonly SearchService search = new();
     private readonly CaseTwoReconciler reconciler;
 
     private readonly object logGate = new();
@@ -106,6 +105,10 @@ public sealed class MonitorService : BackgroundService
 
         int searched = 0, found = 0, notfound = 0, sent = 0, rateLimited = 0;
 
+        // Fresh search engine per pass: resets the internal stop flag (a prior SauceNAO
+        // daily-limit must not poison later passes) and reloads the whitelist/ignoreds.
+        var search = new SearchService();
+
         try
         {
             this.AddLog(dry ? "Pass started (DRY-RUN — nothing will be written)." : "Pass started (LIVE).");
@@ -166,7 +169,7 @@ public sealed class MonitorService : BackgroundService
                     await App.hydrusApi.AddTagsForFile(result.Local.Hash, new[] { processingTag });
                 }
 
-                await this.search.SearchAsync(result, this.search.SearchEngine);
+                await search.SearchAsync(result, search.SearchEngine);
                 searched++;
 
                 if (result.RateLimited)
@@ -178,14 +181,18 @@ public sealed class MonitorService : BackgroundService
                     {
                         await App.hydrusApi.RemoveTagsForFile(result.Local.Hash, new[] { processingTag });
                     }
-                    continue;
+                    // Respect the rate limit: stop this pass instead of hammering the search
+                    // engine with the rest of the batch. The remaining candidates are picked
+                    // up on the next scheduled run, by which time the limit has reset.
+                    this.AddLog("Rate limited by the search engine — stopping this pass early; will resume next run.");
+                    break;
                 }
 
                 if (result.Found) { found++; } else { notfound++; }
 
                 if (!dry)
                 {
-                    bool ok = await this.search.SendToHydrusAsync(result);
+                    bool ok = await search.SendToHydrusAsync(result);
 
                     if (ok)
                     {
