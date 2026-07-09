@@ -1,6 +1,8 @@
-# HatateWeb
+# Hanate
 
 A Dockerized, web-based reimagining of [hatate-iqdb-tagger](https://github.com/nostrenz/hatate-iqdb-tagger) for self-hosting (e.g. on Unraid).
+
+> Note: the internal .NET namespace and project names (`Hatate.Core`, `Hatate.Web`) still carry the original name; only the product/repo is branded **Hanate**.
 
 It queries a [Hydrus](https://hydrusnetwork.github.io/hydrus/) instance for images (by tag, e.g. `hatate:processing`), looks them up on **SauceNAO** and **IQDB**, lets you review matches in the browser, and writes tags / source URLs back to Hydrus.
 
@@ -20,19 +22,21 @@ The original is a Windows-only **WPF / .NET Framework 4.8** desktop app. This pr
 Requires the **.NET 8 SDK**.
 
 ```sh
-dotnet build HatateWeb.sln
+dotnet build Hanate.sln
 dotnet run --project src/Hatate.Web
 ```
 
 ## Status
 
-Early migration — Phase 0 (scaffold) complete. See the in-repo notes / commit history for progress.
+Functional: query + review + write-back to Hydrus, a background inbox monitor, and
+local AI tagging (ONNX autotaggers) as a not-found failover. Dockerfile / Unraid
+packaging is the remaining work. See the commit history for detail.
 
 ## Workflow (target behaviour)
 
 1. Query Hydrus for images matching a tag set; pull their thumbnails.
 2. Search each on SauceNAO / IQDB; classify as same image vs. a better/worse version existing elsewhere.
-3. Review ambiguous matches in the browser (Hatate misidentifies often, so manual correction is first-class).
+3. Review ambiguous matches in the browser (the matcher misidentifies often, so manual correction is first-class).
 4. Write back to Hydrus:
    - **Our copy is as-good-or-better** → add tags + associate the source URL to the existing file (never re-import locally).
    - **A better version exists** → send the URL only, so Hydrus re-downloads it and imports tags via its own logic.
