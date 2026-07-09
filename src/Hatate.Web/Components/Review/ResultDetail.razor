@@ -161,6 +161,68 @@ else
         </div>
     }
 
+    @* Local AI tagging *@
+    <div class="card mb-3">
+        <div class="card-header py-1 d-flex align-items-center justify-content-between">
+            <span class="small fw-bold">Local AI tagging <span class="text-secondary fw-normal">→ ai_tags service</span></span>
+            @if (Session.IsAiSent(r))
+            {
+                <span class="badge bg-primary">✓ sent to ai_tags</span>
+            }
+        </div>
+        <div class="card-body py-2">
+            @if (!Session.AiAvailable)
+            {
+                <div class="small text-secondary">No AI model installed. Drop one into the models folder, then refresh.</div>
+            }
+            else
+            {
+                var aiTags = Session.AiTagsFor(r);
+
+                <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                    <select class="form-select form-select-sm" style="max-width:280px;" @onchange="OnAiModelChanged" disabled="@Session.IsAiTagging">
+                        @foreach (var mdl in Session.AiModels)
+                        {
+                            <option value="@mdl.FolderName" selected="@(mdl.FolderName == Session.SelectedAiModel)">@mdl.Name</option>
+                        }
+                    </select>
+                    <button class="btn btn-sm btn-outline-primary" @onclick="() => Session.AiPredictSelectedAsync()" disabled="@(Session.IsAiTagging || Session.IsSending)">
+                        @(Session.IsAiTagging ? "Predicting…" : (aiTags is null ? "Predict AI tags" : "Re-predict"))
+                    </button>
+                    @if (aiTags is not null && aiTags.Count > 0)
+                    {
+                        <button class="btn btn-sm @(Session.LiveMode ? "btn-danger" : "btn-outline-danger")"
+                                @onclick="() => Session.AiSendSelectedAsync()" disabled="@(Session.IsSending || Session.IsAiTagging)">
+                            @(Session.LiveMode ? "Send to ai_tags" : "Dry-run send") (@aiTags.Count)
+                        </button>
+                    }
+                </div>
+
+                @if (aiTags is null)
+                {
+                    <div class="small text-secondary">Not predicted yet. Uses the full image + the independent AI whitelist.</div>
+                }
+                else if (aiTags.Count == 0)
+                {
+                    <div class="small text-secondary">Nothing passed the AI whitelist (character:* / series:* by default).</div>
+                }
+                else
+                {
+                    <div class="d-flex flex-wrap gap-1">
+                        @foreach (var pt in aiTags)
+                        {
+                            <span class="badge d-inline-flex align-items-center" style="background-color:@pt.Tag.ColorHex;color:#111;" title="confidence @pt.Confidence.ToString("0.00")">
+                                @pt.Namespaced
+                                <span class="ms-1" style="font-size:.7em;opacity:.75;">@pt.Confidence.ToString("0.00")</span>
+                                <button type="button" class="btn-close btn-close-sm ms-1" style="font-size:.55rem;" title="remove" @onclick="() => Session.RemoveAiTag(r, pt)"></button>
+                            </span>
+                        }
+                    </div>
+                }
+            }
+        </div>
+    </div>
+
     @* Tags *@
     <div class="mb-2 d-flex align-items-center justify-content-between">
         <strong>Tags (@r.CountNonHiddenTags)</strong>
@@ -244,6 +306,11 @@ else
             Session.AddUserTag(newTag);
             newTag = string.Empty;
         }
+    }
+
+    private void OnAiModelChanged(ChangeEventArgs e)
+    {
+        Session.SelectedAiModel = e.Value?.ToString();
     }
 
     private void OnTagKey(KeyboardEventArgs e)

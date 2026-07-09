@@ -101,10 +101,18 @@ namespace Hatate.Web.Services
 			TagFilter filter = TagFilter.LoadFromConfig("ai_alloweds.txt", "ai_ignoreds.txt");
 			bool useWhitelist = Options.Default.AiTaggerUseWhitelist;
 
+			// Predictions are sorted by confidence descending, so the first time we see a
+			// given namespaced tag is its highest confidence — dedupe on that (the ips
+			// feature can emit the same series: tag from several character predictions).
 			var kept = new List<PredictedTag>();
+			var seen = new HashSet<string>();
 
 			foreach (PredictedTag p in predicted) {
-				if (filter.IsAllowed(p.Tag, useWhitelist) && !filter.IsIgnored(p.Tag)) {
+				if (!filter.IsAllowed(p.Tag, useWhitelist) || filter.IsIgnored(p.Tag)) {
+					continue;
+				}
+
+				if (seen.Add(p.Namespaced)) {
 					kept.Add(p);
 				}
 			}

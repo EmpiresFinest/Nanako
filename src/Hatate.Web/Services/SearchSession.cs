@@ -1,5 +1,6 @@
 using Hatate;
 using Hatate.Enum;
+using Hatate.Tagging;
 using Newtonsoft.Json.Linq;
 using Options = Hatate.Properties.Settings;
 
@@ -19,11 +20,13 @@ public sealed class SearchSession
 {
     private readonly SearchService search = new();
     private readonly CaseTwoReconciler reconciler;
+    private readonly AiTaggingService ai;
     private CancellationTokenSource? cts;
 
-    public SearchSession(CaseTwoReconciler reconciler)
+    public SearchSession(CaseTwoReconciler reconciler, AiTaggingService ai)
     {
         this.reconciler = reconciler;
+        this.ai = ai;
         // The reconciler is shared with the background monitor, so its state can change
         // from outside this session; re-render the dashboard when it does.
         this.reconciler.Changed += this.RaiseChanged;
@@ -202,6 +205,8 @@ public sealed class SearchSession
         this.results.Clear();
         this.checkedResults.Clear();
         this.sent.Clear();
+        this.aiPredictions.Clear();
+        this.aiSent.Clear();
         this.Selected = null;
         this.Found = 0;
         this.NotFound = 0;
@@ -330,6 +335,8 @@ public sealed class SearchSession
         this.results.Clear();
         this.checkedResults.Clear();
         this.sent.Clear();
+        this.aiPredictions.Clear();
+        this.aiSent.Clear();
         this.activeScope = null;
         this.Selected = null;
         this.Found = 0;
@@ -853,6 +860,254 @@ public sealed class SearchSession
 
     /// <summary>Drop reconcile jobs that are done (kept: still-pending ones).</summary>
     public void ClearResolvedCaseTwo() => this.reconciler.ClearResolved();
+
+    /*
+    ============================================
+    Local AI tagging (Phase C) — predict from the image, review, send to ai_tags.
+    Predictions are held session-side (per result); sending respects LiveMode.
+    ============================================
+    */
+
+    private readonly Dictionary<Result, List<PredictedTag>> aiPredictions = new();
+    private readonly HashSet<Result> aiSent = new();
+
+    /// <summary>True while an AI prediction pass is running.</summary>
+    public bool IsAiTagging { get; private set; }
+
+    /// <summary>Installed AI models available to pick from.</summary>
+    public IReadOnlyList<TagModel> AiModels => this.ai.Tagger.AvailableModels;
+
+    /// <summary>Whether at least one AI model is installed.</summary>
+    public bool AiAvailable => this.ai.Tagger.AvailableModels.Count > 0;
+
+    /// <summary>The selected AI model folder (persisted). Setter re-renders the UI.</summary>
+    public string? SelectedAiModel
+    {
+        get => this.ai.ResolveModel();
+        set
+        {
+            Options.Default.AiTaggerModel = value ?? string.Empty;
+            Options.Default.Save();
+            this.RaiseChanged();
+        }
+    }
+
+    /// <summary>Re-scan the models folder (after a model is added/removed on disk).</summary>
+    public void RefreshAiModels()
+    {
+        this.ai.Tagger.RefreshModels();
+        this.RaiseChanged();
+    }
+
+    /// <summary>The predicted (whitelist-filtered) AI tags for a result, or null if not predicted yet.</summary>
+    public IReadOnlyList<PredictedTag>? AiTagsFor(Result r) =>
+        this.aiPredictions.TryGetValue(r, out List<PredictedTag>? list) ? list : null;
+
+    public bool HasAiTags(Result r) => this.aiPredictions.TryGetValue(r, out List<PredictedTag>? l) && l.Count > 0;
+    public bool IsAiSent(Result r) => this.aiSent.Contains(r);
+
+    /// <summary>Drop a predicted tag before it's sent.</summary>
+    public void RemoveAiTag(Result r, PredictedTag tag)
+    {
+        if (this.aiPredictions.TryGetValue(r, out List<PredictedTag>? list))
+        {
+            list.Remove(tag);
+            this.RaiseChanged();
+        }
+    }
+
+    /// <summary>Predict AI tags for the selected image (read-only; fetches the full image).</summary>
+    public async Task AiPredictSelectedAsync()
+    {
+        if (this.Selected is null || this.IsAiTagging)
+        {
+            return;
+        }
+
+        Result r = this.Selected;
+
+        this.IsAiTagging = true;
+        this.Status = "Predicting AI tags...";
+        this.RaiseChanged();
+
+        try
+        {
+            IReadOnlyList<PredictedTag> tags = await this.ai.PredictAsync(r);
+            this.aiPredictions[r] = tags.ToList();
+            this.aiSent.Remove(r);
+            this.Status = tags.Count > 0
+                ? $"AI predicted {tags.Count} tag(s)."
+                : "AI predicted nothing (nothing passed the AI whitelist).";
+        }
+        finally
+        {
+            this.IsAiTagging = false;
+            this.RaiseChanged();
+        }
+    }
+
+    /// <summary>Predict AI tags for every image in scope (checked, or all when none checked).</summary>
+    public async Task AiPredictScopeAsync()
+    {
+        if (this.IsAiTagging)
+        {
+            return;
+        }
+
+        var scope = this.Scope().ToList();
+        if (scope.Count == 0)
+        {
+            return;
+        }
+
+        this.IsAiTagging = true;
+        this.RaiseChanged();
+
+        int done = 0;
+
+        try
+        {
+            foreach (Result r in scope)
+            {
+                IReadOnlyList<PredictedTag> tags = await this.ai.PredictAsync(r);
+                this.aiPredictions[r] = tags.ToList();
+                this.aiSent.Remove(r);
+                done++;
+                this.Status = $"Predicting AI tags... {done}/{scope.Count}";
+                this.RaiseChanged();
+            }
+
+            this.Status = $"AI prediction done for {scope.Count} image(s).";
+        }
+        finally
+        {
+            this.IsAiTagging = false;
+            this.RaiseChanged();
+        }
+    }
+
+    /// <summary>Send the selected image's predicted AI tags to the ai_tags service (dry-run reports).</summary>
+    public async Task AiSendSelectedAsync()
+    {
+        if (this.Selected is not null)
+        {
+            await this.AiSendOneAsync(this.Selected);
+        }
+    }
+
+    private async Task AiSendOneAsync(Result r)
+    {
+        if (r is null || this.IsSending || this.IsAiTagging)
+        {
+            return;
+        }
+
+        if (!this.HasAiTags(r))
+        {
+            this.Status = "No AI tags to send — predict first.";
+            this.RaiseChanged();
+            return;
+        }
+
+        List<PredictedTag> tags = this.aiPredictions[r];
+
+        if (!this.LiveMode)
+        {
+            this.Status = $"DRY-RUN: would send {tags.Count} AI tag(s) to the ai_tags service — enable LIVE to send.";
+            this.RaiseChanged();
+            return;
+        }
+
+        this.IsSending = true;
+        this.Status = "Sending AI tags to Hydrus...";
+        this.RaiseChanged();
+
+        try
+        {
+            App.hydrusApi.ResetUnreachableFlag();
+            bool ok = await this.ai.SendAsync(r, tags);
+
+            if (ok)
+            {
+                this.aiSent.Add(r);
+                this.Status = $"Sent {tags.Count} AI tag(s) to the ai_tags service.";
+            }
+            else
+            {
+                this.Status = "AI send failed — check that an ai_tags service exists and Hydrus is reachable.";
+            }
+        }
+        finally
+        {
+            this.IsSending = false;
+            this.RaiseChanged();
+        }
+    }
+
+    /// <summary>Send predicted AI tags for every image in scope that has them.</summary>
+    public async Task AiSendScopeAsync()
+    {
+        if (this.IsSending || this.IsAiTagging)
+        {
+            return;
+        }
+
+        var targets = this.Scope().Where(this.HasAiTags).ToList();
+
+        if (targets.Count == 0)
+        {
+            this.Status = "No predicted AI tags in scope — predict first.";
+            this.RaiseChanged();
+            return;
+        }
+
+        if (!this.LiveMode)
+        {
+            this.Status = $"DRY-RUN: would send AI tags for {targets.Count} image(s) — enable LIVE to send.";
+            this.RaiseChanged();
+            return;
+        }
+
+        this.IsSending = true;
+        this.RaiseChanged();
+
+        int ok = 0, fail = 0;
+
+        try
+        {
+            App.hydrusApi.ResetUnreachableFlag();
+
+            foreach (Result r in targets)
+            {
+                if (App.hydrusApi.Unreachable)
+                {
+                    break;
+                }
+
+                bool success = await this.ai.SendAsync(r, this.aiPredictions[r]);
+
+                if (success)
+                {
+                    this.aiSent.Add(r);
+                    ok++;
+                }
+                else
+                {
+                    fail++;
+                }
+
+                this.Status = $"Sending AI tags... {ok} sent, {fail} failed";
+                this.RaiseChanged();
+            }
+
+            this.Status = $"AI send done. {ok} sent, {fail} failed" + (App.hydrusApi.Unreachable ? " (stopped — Hydrus unreachable)" : "") + ".";
+        }
+        finally
+        {
+            this.IsSending = false;
+            this.RaiseChanged();
+        }
+    }
 
     private void RaiseChanged() => this.Changed?.Invoke();
 }

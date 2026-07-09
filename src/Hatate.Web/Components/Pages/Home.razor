@@ -167,6 +167,16 @@
             <button class="btn btn-sm @(Session.LiveMode ? "btn-danger" : "btn-outline-danger")" @onclick="() => Session.SendScopeAsync()" disabled="@(Busy || Session.IsSending)">
                 @(Session.LiveMode ? "Send" : "Dry-run send") @ScopeLabel to Hydrus
             </button>
+            @if (Session.AiAvailable)
+            {
+                <span class="vr"></span>
+                <button class="btn btn-sm btn-outline-primary" @onclick="() => Session.AiPredictScopeAsync()" disabled="@Busy">
+                    @(Session.IsAiTagging ? "AI tagging…" : $"AI-tag {ScopeLabel}")
+                </button>
+                <button class="btn btn-sm @(Session.LiveMode ? "btn-danger" : "btn-outline-danger")" @onclick="() => Session.AiSendScopeAsync()" disabled="@(Busy || Session.IsSending)">
+                    @(Session.LiveMode ? "Send AI tags" : "Dry-run AI send") @ScopeLabel
+                </button>
+            }
         </div>
     </div>
 
@@ -222,7 +232,7 @@
     private bool inboxOnly = false;
     private bool archiveOnly = false;
 
-    private bool Busy => Session.IsQuerying || Session.IsSearching || Session.IsSending || Session.IsReconciling;
+    private bool Busy => Session.IsQuerying || Session.IsSearching || Session.IsSending || Session.IsReconciling || Session.IsAiTagging;
 
     private string ScopeLabel => Session.CheckedCount > 0 ? $"{Session.CheckedCount} selected" : $"all {Session.Results.Count}";
 
