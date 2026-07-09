@@ -81,6 +81,34 @@ namespace Hatate
 		/// </summary>
 		public bool IsVideo { get { return HydrusMetadata.IsVideoMime(this.Mime); } }
 
+		/// <summary>
+		/// Friendly format label for the UI. Uses the known image-format enum when set,
+		/// otherwise derives from the mime subtype (e.g. "video/mp4" → "MP4", "image/gif"
+		/// → "GIF") so videos and GIFs don't show as "Unknown".
+		/// </summary>
+		public string FormatLabel
+		{
+			get
+			{
+				if (this.local != null && this.local.Format != Enum.ImageFileFormat.Unknown) {
+					return this.local.Format.ToString();
+				}
+
+				if (!string.IsNullOrEmpty(this.Mime)) {
+					int slash = this.Mime.IndexOf('/');
+					string sub = (slash >= 0 && slash < this.Mime.Length - 1) ? this.Mime.Substring(slash + 1) : this.Mime;
+
+					if (sub.StartsWith("x-", System.StringComparison.OrdinalIgnoreCase)) {
+						sub = sub.Substring(2);
+					}
+
+					return sub.ToUpperInvariant();
+				}
+
+				return "Unknown";
+			}
+		}
+
 		public void AddWarning(string message)
 		{
 			if (!this.warnings.Contains(message)) {

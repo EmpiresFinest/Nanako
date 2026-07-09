@@ -202,7 +202,7 @@
                         <div role="button" class="d-flex align-items-center justify-content-between flex-grow-1" style="cursor:pointer;" @onclick="() => Session.Select(r)">
                             <span>
                                 <span class="me-2">@(index + 1)</span>
-                                <span class="@(isSel ? "" : "text-secondary")">@(r.Local?.Width)x@(r.Local?.Height) @r.Local?.Format</span>
+                                <span class="@(isSel ? "" : "text-secondary")">@(r.Local?.Width)x@(r.Local?.Height) @r.FormatLabel</span>
                             </span>
                             <span>
                                 @StatusBadge(r)
