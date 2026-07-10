@@ -711,6 +711,14 @@ namespace Hatate
 
 			if (result.HasMatch && result.IsRemoteBetterThanLocal) {
 				sent = await this.SendUrlOnly(result, result.Url);
+
+				// Case 2: a better remote version is being re-downloaded, so our ORIGINAL is
+				// superseded. Stamp it "replaced" (distinct from "found") in the status tag
+				// service — but only when the URL actually went (SendUrlOnly returns false if
+				// the source page is unavailable), so we never mark an un-replaced original.
+				if (sent && Options.Default.AddReplacedTag) {
+					await this.StampReplacedTag(result);
+				}
 			} else {
 				sent = await this.SendTagsAndAssociateUrlAsync(result);
 			}
@@ -722,6 +730,30 @@ namespace Hatate
 			}
 
 			return sent;
+		}
+
+		/// <summary>
+		/// Stamp the configured "replaced" marker (default hatate:replaced) on the existing
+		/// file, in the status tag service, marking a Case 2 original whose better version was
+		/// sent to Hydrus for re-download. Non-fatal (the URL send already succeeded).
+		/// </summary>
+		private async Task StampReplacedTag(Result result)
+		{
+			if (result == null || result.Local == null || String.IsNullOrEmpty(result.Local.Hash)) {
+				return;
+			}
+
+			string tag = (Options.Default.ReplacedTag ?? "").Trim();
+
+			if (tag.Length == 0) {
+				tag = "hatate:replaced";
+			}
+
+			bool ok = await App.hydrusApi.AddStatusTagsForFile(result.Local.Hash, new string[] { tag });
+
+			if (!ok) {
+				result.AddWarning("Hydrus: URL sent, but failed to stamp the \"" + tag + "\" tag.");
+			}
 		}
 
 		/// <summary>
@@ -747,7 +779,10 @@ namespace Hatate
 				return;
 			}
 
-			bool removed = await App.hydrusApi.RemoveTagsForFile(result.Local.Hash, new string[] { tag.Trim() });
+			// Remove the marker from whichever local tag service actually holds it, not
+			// just the write-back destination — otherwise the delete silently no-ops when
+			// the two differ and the tag lingers.
+			bool removed = await App.hydrusApi.RemoveTagFromLocalServices(result.Local.Hash, tag.Trim());
 
 			if (!removed) {
 				result.AddWarning("Hydrus: sent, but failed to remove the \"" + tag.Trim() + "\" tag.");
@@ -794,14 +829,41 @@ namespace Hatate
 				return false;
 			}
 
-			// Send tags to Hydrus
+			// Send tags to Hydrus. Content tags (booru / search-engine / user / rating) go
+			// to the destination service; workflow status tags (hatate:found / not found /
+			// tagged) go to the separate status service when one is configured, so the
+			// bookkeeping markers don't mingle with the curated content tags. With no status
+			// service configured, everything goes to the destination as before.
 			if (result.HasTags) {
-				bool success = await App.hydrusApi.SendTagsForFile(result);
+				string statusKey = (Options.Default.HydrusStatusTagServiceKey ?? "").Trim();
+				string destKey = (Options.Default.HydrusTagServiceKey ?? "").Trim();
+				bool splitStatus = statusKey.Length > 0 && statusKey != destKey;
 
-				if (!success) {
-					result.AddWarning("Hydrus: failed to send tags");
+				List<Tag> contentTags = result.NonHiddenTags
+					.Where(t => !splitStatus || t.Source != Enum.TagSource.Hatate)
+					.ToList();
 
-					return false;
+				if (contentTags.Count > 0) {
+					bool success = await App.hydrusApi.SendTagsForFile(result, contentTags);
+
+					if (!success) {
+						result.AddWarning("Hydrus: failed to send tags");
+
+						return false;
+					}
+				}
+
+				if (splitStatus) {
+					List<string> statusTags = result.NonHiddenTags
+						.Where(t => t.Source == Enum.TagSource.Hatate)
+						.Select(t => t.Namespaced)
+						.ToList();
+
+					if (statusTags.Count > 0 && !await App.hydrusApi.AddStatusTagsForFile(result.Local.Hash, statusTags)) {
+						result.AddWarning("Hydrus: content tags sent, but failed to send status tags to the status service");
+
+						return false;
+					}
 				}
 			}
 

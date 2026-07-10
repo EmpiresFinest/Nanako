@@ -132,9 +132,12 @@ namespace Hatate
 		}
 
 		/// <summary>
-		/// Send tags to Hydrus for a file.
+		/// Send tags to Hydrus for a file (on the configured destination tag service).
+		/// Pass an explicit <paramref name="tags"/> list to send a subset (e.g. content
+		/// tags only, with workflow status tags routed elsewhere); when null, all of the
+		/// result's non-hidden tags are sent.
 		/// </summary>
-		public async Task<bool> SendTagsForFile(Result result)
+		public async Task<bool> SendTagsForFile(Result result, IEnumerable<Tag> tags = null)
 		{
 			string tagServiceNameOrKey = await this.GetTagServiceNameOrKey();
 
@@ -146,11 +149,12 @@ namespace Hatate
 			}
 
 			bool shouldUseTagServiceKeyInsteadOfName = await this.ShouldUseTagServiceKeyInsteadOfName();
+			List<Tag> toSend = (tags ?? result.NonHiddenTags).ToList();
 
 			string postData = (@"{
 				""hash"": """ + result.Local.Hash + @""",
 				""" + (shouldUseTagServiceKeyInsteadOfName ? "service_keys_to_tags" : "service_names_to_tags") + @""": {
-					""" + tagServiceNameOrKey + @""": [" + this.TagsListToString(result.NonHiddenTags.ToList()) + @"]
+					""" + tagServiceNameOrKey + @""": [" + this.TagsListToString(toSend) + @"]
 				}
 			}");
 
@@ -198,6 +202,134 @@ namespace Hatate
 			}");
 
 			return await this.PostRequestAsync("/add_tags/add_tags", postData) != null;
+		}
+
+		/// <summary>
+		/// Remove a tag from EVERY local tag service on the file that actually carries it.
+		///
+		/// The processing marker can live in a different local tag service than the one
+		/// configured as the write-back destination (it may have been added by hand in
+		/// Hydrus, or the destination was changed after tagging). A single-service delete
+		/// against the destination then silently no-ops — Hydrus still answers 200 — so the
+		/// tag lingers. This reads the file's current tags and issues an action-1 delete
+		/// only against the local services that genuinely hold the tag.
+		///
+		/// Returns true when the tag is gone from every local service (deleted where
+		/// present, or not present anywhere). Returns false if a delete call failed.
+		/// </summary>
+		public async Task<bool> RemoveTagFromLocalServices(string fileHash, string tag)
+		{
+			if (string.IsNullOrEmpty(fileHash) || string.IsNullOrWhiteSpace(tag)) {
+				return false;
+			}
+
+			string wanted = tag.Trim();
+			List<string> serviceKeys = await this.GetLocalTagServiceKeysHavingTag(fileHash, wanted);
+
+			// Not present in any local service: nothing to remove, treat as success.
+			if (serviceKeys.Count == 0) {
+				return true;
+			}
+
+			// Reuse the tag-escaping the add path uses.
+			string tagJson = "[" + this.TagsListToString(new List<Tag> { new Tag(wanted, true) }) + "]";
+			bool allOk = true;
+
+			foreach (string serviceKey in serviceKeys) {
+				string postData = @"{
+					""hash"": """ + fileHash + @""",
+					""service_keys_to_actions_to_tags"": {
+						""" + serviceKey + @""": {
+							""1"": " + tagJson + @"
+						}
+					}
+				}";
+
+				if (await this.PostRequestAsync("/add_tags/add_tags", postData) == null) {
+					allOk = false;
+				}
+			}
+
+			return allOk;
+		}
+
+		/// <summary>
+		/// Return the keys of the LOCAL tag services whose CURRENT tags on the given file
+		/// include <paramref name="tag"/>. Only local tag services are considered, as they
+		/// are the only ones an action-1 delete can act on. Empty on any lookup failure.
+		/// </summary>
+		private async Task<List<string>> GetLocalTagServiceKeysHavingTag(string fileHash, string tag)
+		{
+			var found = new List<string>();
+
+			// The set of local tag service keys (repositories can't take an action-1 delete).
+			var localKeys = new HashSet<string>();
+			JObject services = await this.GetServices();
+
+			if (services != null && services["local_tags"] is JArray localArr) {
+				foreach (JObject svc in localArr.OfType<JObject>()) {
+					string key = (string)svc["service_key"];
+
+					if (!string.IsNullOrEmpty(key)) {
+						localKeys.Add(key);
+					}
+				}
+			}
+
+			if (localKeys.Count == 0) {
+				return found;
+			}
+
+			string json = await this.GetRequestAsync(
+				"/get_files/file_metadata?hashes=" + System.Uri.EscapeDataString("[\"" + fileHash + "\"]"));
+
+			if (string.IsNullOrEmpty(json)) {
+				return found;
+			}
+
+			JObject file;
+
+			try {
+				dynamic parsed = JObject.Parse(json);
+				JArray metadata = parsed.metadata;
+
+				if (metadata == null || metadata.Count == 0) {
+					return found;
+				}
+
+				file = metadata[0] as JObject;
+			} catch {
+				return found;
+			}
+
+			JObject tags = file?["tags"] as JObject;
+
+			if (tags == null) {
+				return found;
+			}
+
+			foreach (JProperty prop in tags.Properties()) {
+				if (!localKeys.Contains(prop.Name)) {
+					continue;
+				}
+
+				JObject svc = prop.Value as JObject;
+				JObject storage = svc?["storage_tags"] as JObject;
+				JArray current = storage?["0"] as JArray; // status "0" = current mappings
+
+				if (current == null) {
+					continue;
+				}
+
+				foreach (JToken t in current) {
+					if (string.Equals((string)t, tag, System.StringComparison.Ordinal)) {
+						found.Add(prop.Name);
+						break;
+					}
+				}
+			}
+
+			return found;
 		}
 
 		/// <summary>
@@ -277,6 +409,32 @@ namespace Hatate
 			}");
 
 			return await this.PostRequestAsync("/add_tags/add_tags", postData) != null;
+		}
+
+		/// <summary>
+		/// Add workflow status / marker tags (hatate:found / not found / processing /
+		/// replaced) to a file, targeting the dedicated status tag service when one is
+		/// configured (<see cref="Settings.HydrusStatusTagServiceKey"/>), otherwise the
+		/// main destination service. Shared by the inbox monitor and the manual send flow
+		/// so both agree on where the bookkeeping markers land.
+		/// </summary>
+		public async Task<bool> AddStatusTagsForFile(string fileHash, System.Collections.Generic.IEnumerable<string> tags)
+		{
+			string statusKey = (Settings.Default.HydrusStatusTagServiceKey ?? "").Trim();
+
+			if (statusKey.Length > 0) {
+				return await this.AddTagsForFileToService(fileHash, tags, statusKey);
+			}
+
+			// No dedicated status service: fall back to the destination. Prefer its key
+			// (modern API); a legacy name-only config still resolves via AddTagsForFile.
+			string destKey = (Settings.Default.HydrusTagServiceKey ?? "").Trim();
+
+			if (destKey.Length > 0) {
+				return await this.AddTagsForFileToService(fileHash, tags, destKey);
+			}
+
+			return await this.AddTagsForFile(fileHash, tags);
 		}
 
 		/// <summary>

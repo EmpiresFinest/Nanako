@@ -183,7 +183,7 @@ public sealed class MonitorService : BackgroundService
                 {
                     if (!dry && processingTag.Length > 0)
                     {
-                        await App.hydrusApi.AddTagsForFile(meta.Hash, new[] { processingTag });
+                        await App.hydrusApi.AddStatusTagsForFile(meta.Hash, new[] { processingTag });
                     }
                     tagged++;
                     continue;
@@ -200,7 +200,7 @@ public sealed class MonitorService : BackgroundService
                     {
                         string vt = (Options.Default.NotfoundTag ?? string.Empty).Trim();
                         if (vt.Length == 0) { vt = "hatate:not found"; }
-                        await App.hydrusApi.AddTagsForFile(meta.Hash, new[] { vt });
+                        await App.hydrusApi.AddStatusTagsForFile(meta.Hash, new[] { vt });
                     }
                     else
                     {
@@ -216,7 +216,7 @@ public sealed class MonitorService : BackgroundService
                 // Stamp as "processing" so an interrupted pass leaves a visible marker.
                 if (!dry && processingTag.Length > 0)
                 {
-                    await App.hydrusApi.AddTagsForFile(result.Local.Hash, new[] { processingTag });
+                    await App.hydrusApi.AddStatusTagsForFile(result.Local.Hash, new[] { processingTag });
                 }
 
                 await search.SearchAsync(result, search.SearchEngine);
@@ -226,10 +226,11 @@ public sealed class MonitorService : BackgroundService
                 {
                     rateLimited++;
                     // Undo the processing tag so this file returns to the 0-tag candidate
-                    // pool and gets retried on a later pass.
+                    // pool and gets retried on a later pass. Removed from whichever local
+                    // service actually holds it (status service or destination).
                     if (!dry && processingTag.Length > 0)
                     {
-                        await App.hydrusApi.RemoveTagsForFile(result.Local.Hash, new[] { processingTag });
+                        await App.hydrusApi.RemoveTagFromLocalServices(result.Local.Hash, processingTag);
                     }
                     // Respect the rate limit: stop this pass instead of hammering the search
                     // engine with the rest of the batch. The remaining candidates are picked
@@ -257,15 +258,23 @@ public sealed class MonitorService : BackgroundService
                         }
                     }
 
-                    // Guarantee a terminal found/not-found tag so the file leaves the
-                    // 0-tag candidate pool and is never reprocessed. (Independent of the
-                    // AddFound/AddNotfound settings, which govern the manual flow.)
-                    string terminal = result.Found ? Options.Default.FoundTag : Options.Default.NotfoundTag;
-                    if (string.IsNullOrWhiteSpace(terminal))
+                    // Guarantee a terminal tag so the file leaves the 0-tag candidate pool and
+                    // is never reprocessed. (Independent of the AddFound/AddNotfound settings,
+                    // which govern the manual flow.) A successful Case 2 send already stamped
+                    // the "replaced" marker via SendToHydrusAsync, so only stamp found/not-found
+                    // for the other outcomes to avoid marking a replaced original as "found".
+                    bool replaced = ok && Options.Default.AddReplacedTag
+                        && result.HasMatch && result.IsRemoteBetterThanLocal && !result.Unavailable;
+
+                    if (!replaced)
                     {
-                        terminal = result.Found ? "hatate:found" : "hatate:not found";
+                        string terminal = result.Found ? Options.Default.FoundTag : Options.Default.NotfoundTag;
+                        if (string.IsNullOrWhiteSpace(terminal))
+                        {
+                            terminal = result.Found ? "hatate:found" : "hatate:not found";
+                        }
+                        await App.hydrusApi.AddStatusTagsForFile(result.Local.Hash, new[] { terminal.Trim() });
                     }
-                    await App.hydrusApi.AddTagsForFile(result.Local.Hash, new[] { terminal.Trim() });
                 }
 
                 await this.PaceAsync(ct);

@@ -135,6 +135,11 @@ namespace Hatate.Properties
 		public string NotfoundTag { get; set; } = "hatate:not found";
 		public bool AddFoundTag { get; set; } = false;
 		public string FoundTag { get; set; } = "hatate:found";
+		// Stamped on the ORIGINAL file when a better remote version is sent to Hydrus for
+		// re-download (Case 2). Distinct from FoundTag so replaced originals can be reviewed
+		// separately. Written to the status tag service on a successful Case 2 send.
+		public bool AddReplacedTag { get; set; } = true;
+		public string ReplacedTag { get; set; } = "hatate:replaced";
 		public bool RemoveProcessingTag { get; set; } = true;
 		public string ProcessingTag { get; set; } = "hatate:processing";
 		public bool UseWhitelist { get; set; } = false;
@@ -157,6 +162,12 @@ namespace Hatate.Properties
 		public string HydrusApiHost { get; set; } = "http://127.0.0.1:45869";
 		public string HydrusTagService { get; set; } = "";
 		public string HydrusTagServiceKey { get; set; } = "";
+
+		// Where the inbox monitor writes its status/marker tags (hatate:found /
+		// hatate:not found / hatate:processing) — e.g. a "downloaded" tag service kept
+		// apart from your curated destination tags. Empty = fall back to the main
+		// destination service (HydrusTagServiceKey).
+		public string HydrusStatusTagServiceKey { get; set; } = "";
 		public bool DeleteImported { get; set; } = false;
 		public bool AssociateUrl { get; set; } = false;
 		public bool RemoveResultAfter { get; set; } = true;
