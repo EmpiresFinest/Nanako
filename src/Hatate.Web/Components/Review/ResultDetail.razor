@@ -43,6 +43,10 @@ else
             {
                 <span class="badge bg-secondary">not searched</span>
             }
+            @if (r.Searched && r.Found)
+            {
+                <span class="badge bg-secondary ms-1" title="Matched via @r.UsedSearchEngine">@r.UsedSearchEngine</span>
+            }
         </div>
     </div>
 

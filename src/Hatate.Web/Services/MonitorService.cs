@@ -24,6 +24,7 @@ public sealed class MonitorService : BackgroundService
 {
     private readonly CaseTwoReconciler reconciler;
     private readonly AiTaggingService aiTagging;
+    private readonly SearchLog searchLog;
 
     private readonly object logGate = new();
     private readonly LinkedList<string> log = new();
@@ -31,10 +32,11 @@ public sealed class MonitorService : BackgroundService
     private volatile bool runNowRequested;
     private DateTime nextRunUtc;
 
-    public MonitorService(CaseTwoReconciler reconciler, AiTaggingService aiTagging)
+    public MonitorService(CaseTwoReconciler reconciler, AiTaggingService aiTagging, SearchLog searchLog)
     {
         this.reconciler = reconciler;
         this.aiTagging = aiTagging;
+        this.searchLog = searchLog;
     }
 
     public event Action? Changed;
@@ -117,6 +119,9 @@ public sealed class MonitorService : BackgroundService
         // Fresh search engine per pass: resets the internal stop flag (a prior SauceNAO
         // daily-limit must not poison later passes) and reloads the whitelist/ignoreds.
         var search = new SearchService();
+
+        // Feed the shared search log so monitor searches show up alongside manual ones.
+        search.Logged += this.searchLog.Add;
 
         try
         {

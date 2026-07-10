@@ -214,6 +214,7 @@
                             </span>
                             <span>
                                 @StatusBadge(r)
+                                @EngineBadge(r)
                                 @if (Session.IsSent(r))
                                 {
                                     <span class="badge bg-primary ms-1">sent</span>
@@ -340,6 +341,17 @@
             return new MarkupString("<span class=\"badge bg-success\">found</span>");
         }
         return new MarkupString("<span class=\"badge bg-dark\">not found</span>");
+    }
+
+    // Which engine produced the match (IQDB / SauceNAO), shown only for found results —
+    // UsedSearchEngine is otherwise unset (defaults to IQDB) and would be misleading.
+    private static MarkupString EngineBadge(Result r)
+    {
+        if (!r.Searched || !r.Found)
+        {
+            return new MarkupString(string.Empty);
+        }
+        return new MarkupString($"<span class=\"badge bg-secondary ms-1\" title=\"Matched via {r.UsedSearchEngine}\">{r.UsedSearchEngine}</span>");
     }
 
     public void Dispose()

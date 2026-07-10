@@ -49,6 +49,11 @@ namespace Hatate
 		private int lastSearchedInSeconds = 0;
 		private bool stopped = false;
 
+		// Set by the engine methods when a search call throws or returns an error, so the
+		// per-image log can distinguish a genuine "no match" from a failed request. Reset
+		// at the start of every attempt.
+		private string lastEngineError = null;
+
 		public SearchService()
 		{
 			this.LoadIgnoredTags();
@@ -74,6 +79,10 @@ namespace Hatate
 		/// <summary>Raised when searching is force-stopped (e.g. SauceNAO daily
 		/// limit reached). Carries the reason.</summary>
 		public event Action<string> SearchStopped;
+
+		/// <summary>Raised once per image search attempt with the engine and what it
+		/// returned (found / not found / rate limited / error), for the Logs page.</summary>
+		public event Action<SearchLogEntry> Logged;
 
 		/*
 		============================================
@@ -223,6 +232,7 @@ namespace Hatate
 
 				result.AddWarning(message);
 				result.Searched = true;
+				this.LogSearch(result, searchEngine, "Skipped", "format " + result.Local.Format + " not supported", false);
 				this.RaiseResultUpdated(result);
 
 				return;
@@ -232,13 +242,15 @@ namespace Hatate
 			if (!this.PrepareThumbnail(result)) {
 				result.AddWarning("Unable to read the thumbnail for this file.");
 				result.Searched = true;
+				this.LogSearch(result, searchEngine, "Skipped", "thumbnail could not be read", true);
 				this.RaiseResultUpdated(result);
 
 				return;
 			}
 
-			// Fresh attempt: clear any prior rate-limit notation.
+			// Fresh attempt: clear any prior rate-limit notation and captured engine error.
 			result.RateLimited = false;
+			this.lastEngineError = null;
 
 			// Search the image
 			switch (searchEngine) {
@@ -255,6 +267,7 @@ namespace Hatate
 			if (this.stopped) {
 				// Hard stop (e.g. SauceNAO daily limit). Leave the result un-searched so
 				// it's retried later; the engine already flagged it RateLimited if relevant.
+				this.LogSearch(result, searchEngine, "Rate limited", this.lastEngineError ?? "search run stopped (e.g. SauceNAO daily limit)", true);
 				this.RaiseResultUpdated(result);
 
 				return;
@@ -266,6 +279,7 @@ namespace Hatate
 			if (result.RateLimited) {
 				this.SetStatus("Rate limited by " + searchEngine + " - will retry later.");
 				result.AddWarning(searchEngine + " rate limit reached - not searched, try again later.");
+				this.LogSearch(result, searchEngine, "Rate limited", this.lastEngineError ?? "throttled (HTTP 429 / 503 / 509)", true);
 				this.RaiseResultUpdated(result);
 				this.RaiseProgress(0);
 
@@ -275,7 +289,18 @@ namespace Hatate
 			if (result.Found) {
 				this.SetStatus("File found.");
 				this.found++;
+				this.LogSearch(result, searchEngine, "Found", this.FoundDetail(result), false);
 			} else {
+				// Distinguish a genuine "no match" from a failed request so a straight-up
+				// error isn't hidden as "not found" (rate limits are handled above).
+				if (this.lastEngineError != null) {
+					this.LogSearch(result, searchEngine, "Error", this.lastEngineError, true);
+				} else {
+					int candidates = result.HasMatches ? result.Matches.Count : 0;
+					this.LogSearch(result, searchEngine, "Not found",
+						candidates > 0 ? candidates + " candidate(s), none met the criteria" : "no candidates returned", false);
+				}
+
 				if (!isRetry) {
 					if (Options.Default.RetryMethod == (byte)RetryMethod.SameEngine) {
 						// Retry once with the same search engine
@@ -321,6 +346,8 @@ namespace Hatate
 				iqdbResult = await new IqdbApi.IqdbClient().SearchFile(fs);
 			} catch (System.Net.Http.HttpRequestException ex) {
 				// IQDB throttling / temporary outage surfaces as a non-success HTTP code.
+				this.lastEngineError = "HTTP " + (ex.StatusCode.HasValue ? ((int)ex.StatusCode).ToString() : "?") + " - " + ex.Message;
+
 				if (this.IsRateLimitStatus(ex.StatusCode)) {
 					result.RateLimited = true;
 				}
@@ -329,6 +356,7 @@ namespace Hatate
 				// tags can be parsed. Some throttling also bubbles up as a generic
 				// exception, so sniff the message for the tell-tale codes/phrases.
 				string message = ex.Message ?? "";
+				this.lastEngineError = ex.GetType().Name + ": " + message;
 
 				if (message.Contains("429") || message.Contains("503") || message.Contains("509")
 					|| message.IndexOf("too many", System.StringComparison.OrdinalIgnoreCase) >= 0) {
@@ -366,14 +394,16 @@ namespace Hatate
 
 			try {
 				await sauceNao.SearchFile(result.ThumbPath);
-			} catch (Exception) {
+			} catch (Exception ex) {
 				// FormatException may happen in case of an invalid HTML response where no tags can be parsed
+				this.lastEngineError = ex.GetType().Name + ": " + (ex.Message ?? "");
 			}
 
 			if (sauceNao.DailyLimitExceeded) {
 				// Hard daily cap: notate this file and stop the whole run (no point
 				// hammering a spent daily allowance).
 				result.RateLimited = true;
+				this.lastEngineError = "SauceNAO daily search limit exceeded";
 				this.StopSearches("SauceNAO daily search limit exceeded.");
 
 				return;
@@ -1111,6 +1141,39 @@ namespace Hatate
 			}
 		}
 
+		/// <summary>Emit one search-log entry (no-op when nothing is listening).</summary>
+		private void LogSearch(Result result, Enum.SearchEngine engine, string outcome, string detail, bool isError)
+		{
+			if (this.Logged == null) {
+				return;
+			}
+
+			string image = "?";
+
+			if (result != null) {
+				if (result.Local != null && !string.IsNullOrEmpty(result.Local.Hash)) {
+					image = result.Local.Hash;
+				} else if (!string.IsNullOrEmpty(result.HydrusFileId)) {
+					image = "file " + result.HydrusFileId;
+				}
+			}
+
+			this.Logged(new SearchLogEntry(image, engine.ToString(), outcome, detail ?? "", isError));
+		}
+
+		/// <summary>Human-readable "what the engine returned" for a found result.</summary>
+		private string FoundDetail(Result result)
+		{
+			int candidates = result.HasMatches ? result.Matches.Count : 0;
+			string detail = candidates + " candidate(s)";
+
+			if (result.HasMatch) {
+				detail += ", matched " + result.Match.Source + " @ " + result.Match.Similarity.ToString("0.#") + "%";
+			}
+
+			return detail;
+		}
+
 		/*
 		============================================
 		Accessors
@@ -1155,5 +1218,29 @@ namespace Hatate
 		public int NotFound { get; }
 		public int Remaining { get; }
 		public int LastSearchedInSeconds { get; }
+	}
+
+	/// <summary>
+	/// One line in the search log: which engine ran on which image and what it returned.
+	/// Raised through <see cref="SearchService.Logged"/> and collected by the web layer.
+	/// </summary>
+	public sealed class SearchLogEntry
+	{
+		public SearchLogEntry(string image, string engine, string outcome, string detail, bool isError)
+		{
+			this.TimeUtc = DateTime.UtcNow;
+			this.Image = image;
+			this.Engine = engine;
+			this.Outcome = outcome;
+			this.Detail = detail;
+			this.IsError = isError;
+		}
+
+		public DateTime TimeUtc { get; }
+		public string Image { get; }
+		public string Engine { get; }
+		public string Outcome { get; }
+		public string Detail { get; }
+		public bool IsError { get; }
 	}
 }

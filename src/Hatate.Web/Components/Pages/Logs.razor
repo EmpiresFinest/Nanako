@@ -1,0 +1,75 @@
+@page "/logs"
+@inject SearchLog Log
+@implements IDisposable
+
+<PageTitle>Hanate · Logs</PageTitle>
+
+<div class="d-flex align-items-center justify-content-between mb-2">
+    <h1 class="mb-0">Search logs</h1>
+    <div class="d-flex align-items-center gap-2">
+        <span class="text-secondary small">@Log.Count @(Log.Count == 1 ? "entry" : "entries")</span>
+        <button class="btn btn-outline-secondary btn-sm" @onclick="() => Log.Clear()" disabled="@(Log.Count == 0)">Clear</button>
+    </div>
+</div>
+
+<p class="text-secondary small">
+    One line per image search across the dashboard and the inbox monitor: which engine ran and what it
+    returned — <span class="badge bg-success">Found</span>, <span class="badge bg-dark">Not found</span>,
+    <span class="badge bg-info text-dark">Rate limited</span>, <span class="badge bg-danger">Error</span> or
+    <span class="badge bg-secondary">Skipped</span>. Newest first. Held in memory (last 500) and cleared on restart.
+</p>
+
+@if (Log.Count == 0)
+{
+    <div class="text-secondary p-4 text-center border rounded">No searches logged yet. Run a search on the dashboard.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-sm align-middle">
+            <thead>
+                <tr>
+                    <th style="width:6rem;">Time</th>
+                    <th style="width:6rem;">Engine</th>
+                    <th style="width:8rem;">Outcome</th>
+                    <th>Detail</th>
+                    <th style="width:12rem;">Image</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var e in Log.Entries)
+                {
+                    <tr class="@(e.IsError ? "table-warning" : "")">
+                        <td class="small text-nowrap">@e.TimeUtc.ToLocalTime().ToString("HH:mm:ss")</td>
+                        <td class="small">@e.Engine</td>
+                        <td>@OutcomeBadge(e.Outcome)</td>
+                        <td class="small">@e.Detail</td>
+                        <td class="small font-monospace text-truncate" style="max-width:12rem;" title="@e.Image">@e.Image</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    protected override void OnInitialized() => Log.Changed += OnChanged;
+
+    private async void OnChanged() => await InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Log.Changed -= OnChanged;
+
+    private static MarkupString OutcomeBadge(string outcome)
+    {
+        string cls = outcome switch
+        {
+            "Found" => "bg-success",
+            "Not found" => "bg-dark",
+            "Rate limited" => "bg-info text-dark",
+            "Error" => "bg-danger",
+            "Skipped" => "bg-secondary",
+            _ => "bg-secondary",
+        };
+        return new MarkupString($"<span class=\"badge {cls}\">{outcome}</span>");
+    }
+}

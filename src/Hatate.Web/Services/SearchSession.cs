@@ -21,12 +21,17 @@ public sealed class SearchSession
     private readonly SearchService search = new();
     private readonly CaseTwoReconciler reconciler;
     private readonly AiTaggingService ai;
+    private readonly SearchLog searchLog;
     private CancellationTokenSource? cts;
 
-    public SearchSession(CaseTwoReconciler reconciler, AiTaggingService ai)
+    public SearchSession(CaseTwoReconciler reconciler, AiTaggingService ai, SearchLog searchLog)
     {
         this.reconciler = reconciler;
         this.ai = ai;
+        this.searchLog = searchLog;
+
+        // Record every image search (engine + outcome) for the Logs page.
+        this.search.Logged += entry => this.searchLog.Add(entry);
         // The reconciler is shared with the background monitor, so its state can change
         // from outside this session; re-render the dashboard when it does.
         this.reconciler.Changed += this.RaiseChanged;

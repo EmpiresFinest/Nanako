@@ -50,6 +50,7 @@ builder.Services.AddRazorComponents()
 
 // One shared session for this single-user tool.
 builder.Services.AddSingleton<CaseTwoReconciler>();
+builder.Services.AddSingleton<SearchLog>();
 builder.Services.AddSingleton<SearchSession>();
 builder.Services.AddSingleton<SettingsService>();
 
