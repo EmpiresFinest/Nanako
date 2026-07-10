@@ -501,7 +501,8 @@ namespace Hatate
 					(Enum.ImageFileFormat)Options.Default.BetterImageRules_PreferedFileFormat,
 					(Enum.ComparisonOperator)Options.Default.BetterImageRules_WidthComparisonOperator,
 					(Enum.ComparisonOperator)Options.Default.BetterImageRules_HeightComparisonOperator,
-					(Enum.ComparisonOperator)Options.Default.BetterImageRules_SizeComparisonOperator
+					(Enum.ComparisonOperator)Options.Default.BetterImageRules_SizeComparisonOperator,
+					Options.Default.BetterImageRules_SizeTolerancePercent
 				);
 			}
 		}

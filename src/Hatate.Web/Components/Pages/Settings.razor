@@ -192,6 +192,14 @@
                     <label class="form-label">Remote file size is…</label>
                     <select class="form-select" @bind="SizeOp">@ComparisonOptions()</select>
                 </div>
+                <div class="col-md-3">
+                    <label class="form-label">File-size tolerance (%)</label>
+                    <input type="number" min="0" max="100" class="form-control" @bind="SizeTolerance" />
+                    <div class="form-text">
+                        Ignore size differences within this margin, so a marginally larger re-encode isn't
+                        treated as "better". 0 = any difference counts. Applies to the file-size rule only.
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -693,6 +701,12 @@
     {
         get => Cfg.S.BetterImageRules_SizeComparisonOperator;
         set => Cfg.S.BetterImageRules_SizeComparisonOperator = (byte)value;
+    }
+
+    private int SizeTolerance
+    {
+        get => Cfg.S.BetterImageRules_SizeTolerancePercent;
+        set => Cfg.S.BetterImageRules_SizeTolerancePercent = (byte)Math.Clamp(value, 0, 100);
     }
 
     private RenderFragment ComparisonOptions() => builder =>

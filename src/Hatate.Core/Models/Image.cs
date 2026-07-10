@@ -11,7 +11,8 @@ namespace Hatate
 			Enum.ImageFileFormat preferedFormat = Enum.ImageFileFormat.Unknown,
 			Enum.ComparisonOperator widthOperator = Enum.ComparisonOperator.None,
 			Enum.ComparisonOperator heightOperator = Enum.ComparisonOperator.None,
-			Enum.ComparisonOperator sizeOperator = Enum.ComparisonOperator.None
+			Enum.ComparisonOperator sizeOperator = Enum.ComparisonOperator.None,
+			int sizeTolerancePercent = 0
 		)
 		{
 			// Dominance rule: this image (the remote match) counts as "better" only if
@@ -40,7 +41,7 @@ namespace Hatate
 			}
 
 			if (sizeOperator != Enum.ComparisonOperator.None && this.SizeInBytes > 0 && other.SizeInBytes > 0) {
-				sbyte c = this.Compare(this.SizeInBytes, other.SizeInBytes, sizeOperator);
+				sbyte c = this.CompareWithTolerance(this.SizeInBytes, other.SizeInBytes, sizeOperator, sizeTolerancePercent);
 				if (c > 0) { anyBetter = true; } else if (c < 0) { anyWorse = true; }
 			}
 
@@ -50,6 +51,32 @@ namespace Hatate
 		/*
 		Private
 		*/
+
+		/// <summary>
+		/// Like <see cref="Compare"/> but ignores differences within <paramref name="tolerancePercent"/>
+		/// of <paramref name="value2"/> (the local value): inside that margin the two are treated as
+		/// equal. This stops a marginally larger re-encode from counting as "bigger" (better) on size.
+		/// </summary>
+		private sbyte CompareWithTolerance(long value1, long value2, Enum.ComparisonOperator op, int tolerancePercent)
+		{
+			if (tolerancePercent > 0 && value2 > 0) {
+				double difference = System.Math.Abs(value1 - value2);
+				double margin = value2 * (tolerancePercent / 100.0);
+
+				if (difference <= margin) {
+					// Within tolerance: treat the values as equal. For strict greater/less-than
+					// that's neither better nor worse (0); for the equality-based operators the
+					// "equal" case satisfies them (1).
+					if (op == Enum.ComparisonOperator.GreaterThan || op == Enum.ComparisonOperator.LessThan) {
+						return 0;
+					}
+
+					return 1;
+				}
+			}
+
+			return this.Compare(value1, value2, op);
+		}
 
 		private sbyte Compare(long value1, long value2, Enum.ComparisonOperator op)
 		{

@@ -254,6 +254,12 @@ namespace Hatate.Properties
 		public byte BetterImageRules_HeightComparisonOperator { get; set; } = 2;
 		public byte BetterImageRules_SizeComparisonOperator { get; set; } = 2;
 
+		// Leniency for the file-size comparison: the remote file must differ from your copy
+		// by more than this percentage to count as bigger/smaller. Within the margin the two
+		// sizes are treated as equal, so a re-encode that's only marginally larger doesn't
+		// trip "remote is better" (Case 2). 0 = exact comparison (any difference counts).
+		public byte BetterImageRules_SizeTolerancePercent { get; set; } = 10;
+
 		#endregion
 
 		#region Misc / app
