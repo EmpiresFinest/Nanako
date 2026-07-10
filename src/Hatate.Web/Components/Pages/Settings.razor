@@ -59,6 +59,42 @@
             </div>
         </div>
     </div>
+
+    <div class="card mb-3">
+        <div class="card-header">Tag write-back <span class="text-secondary small">— where matched booru tags go (Case&nbsp;1)</span></div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label">Destination tag service</label>
+                    <select class="form-select" @bind="MainTagServiceKey">
+                        <option value="">(select a tag service)</option>
+                        @foreach (var svc in Cfg.TagServices)
+                        {
+                            <option value="@svc.Key">@svc.Name</option>
+                        }
+                    </select>
+                    <div class="form-text">
+                        Case&nbsp;1 (your copy is as-good-or-better) writes the matched/booru tags to this
+                        service on your existing file.
+                        @if (Cfg.TagServices.Count == 0)
+                        {
+                            <text>Press <strong>Test connection</strong> above to load the list from Hydrus.</text>
+                        }
+                    </div>
+                </div>
+                <div class="col-md-6 d-flex flex-column justify-content-end">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" role="switch" id="assocurl" @bind="Cfg.S.AssociateUrl" />
+                        <label class="form-check-label" for="assocurl">Associate the source URL with your file</label>
+                    </div>
+                    <div class="form-text">
+                        On a Case&nbsp;1 send, link the matched booru URL to your existing Hydrus file so it
+                        appears under the file's known URLs. Case&nbsp;2 always sends the URL on its own.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
 }
 
 @* ================= Search ================= *@
@@ -713,7 +749,28 @@
 
     private void RefreshModels() => Tagger.RefreshModels();
 
+    // The main (booru / Case 1) destination tag service. Bound to the service KEY —
+    // modern Hydrus (API v21+) writes by key — but we also keep the service NAME in
+    // sync so the legacy name-based path resolves too.
+    private string MainTagServiceKey
+    {
+        get => Cfg.S.HydrusTagServiceKey ?? string.Empty;
+        set
+        {
+            Cfg.S.HydrusTagServiceKey = value ?? string.Empty;
+            HydrusService? svc = Cfg.TagServices.FirstOrDefault(s => s.Key == value);
+            Cfg.S.HydrusTagService = svc?.Name ?? string.Empty;
+        }
+    }
+
     private void SaveAll() => Cfg.Save();
 
-    private async Task TestConnection() => await Cfg.TestConnectionAsync();
+    private async Task TestConnection()
+    {
+        await Cfg.TestConnectionAsync();
+
+        // Now that we (may have) connected, load the writable tag services so the
+        // destination + AI pickers populate.
+        try { await Cfg.LoadTagServicesAsync(); } catch { }
+    }
 }

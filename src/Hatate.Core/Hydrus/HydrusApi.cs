@@ -290,28 +290,13 @@ namespace Hatate
 				return false;
 			}
 
-			string tagsPart = "";
-
-			if (Settings.Default.SendUrlWithTags && result.HasTags) {
-				string tagServiceNameOrKey = await this.GetTagServiceNameOrKey();
-
-				// Missing tag service
-				if (string.IsNullOrEmpty(tagServiceNameOrKey)) {
-					result.AddWarning("Hydrus: tags not sent alongside the URL - please go to Settings > Hydrus API and select a tag service or disable the \"Send tags alongside a URL\" option.");
-
-					return false;
-				}
-
-				bool shouldUseTagServiceKeyInsteadOfName = await this.ShouldUseTagServiceKeyInsteadOfName();
-
-				tagsPart = @",
-				""" + (shouldUseTagServiceKeyInsteadOfName ? "service_keys_to_additional_tags" : "service_names_to_additional_tags") + @""": {
-					""" + tagServiceNameOrKey + @""" : [" + this.TagsListToString(result.NonHiddenTags.ToList()) + @"]
-				}";
-			}
-
+			// Case 2 sends the URL ONLY: Hydrus re-downloads the better remote version and
+			// imports its tags through its own downloader. We deliberately do NOT attach our
+			// tags here — tagging the existing file is Case 1's job. Any duplicate handling
+			// (pairing the original with the re-download) happens afterwards via the
+			// SetOriginalAsDuplicate reconciler, not here.
 			string postData = @"{
-				""url"" : """ + url + "\"" + tagsPart + @"
+				""url"" : """ + url + @"""
 			}";
 
 			return await this.PostRequestAsync("/add_urls/add_url", postData) != null;

@@ -159,7 +159,6 @@ namespace Hatate.Properties
 		public string HydrusTagServiceKey { get; set; } = "";
 		public bool DeleteImported { get; set; } = false;
 		public bool AssociateUrl { get; set; } = false;
-		public bool SendUrlWithTags { get; set; } = true;
 		public bool RemoveResultAfter { get; set; } = true;
 		public bool AddImagesToHydrusPage { get; set; } = false;
 		public string HydrusPageName { get; set; } = "files";
