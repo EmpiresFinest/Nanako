@@ -206,7 +206,12 @@ namespace Hatate
 		/// <param name="tag"></param>
 		public void AddTag(Tag tag)
 		{
-			if (this.Tags.Contains(tag)) {
+			// Dedupe on the namespaced text regardless of Source: the same tag often
+			// arrives from both the parsed booru page AND the search engine's own
+			// fields, and Tag.Equals treats those as distinct (it includes Source),
+			// which showed each of them twice in the UI. First arrival wins — booru
+			// tags are added before the search-engine copies.
+			if (this.Tags.Exists(existing => string.Equals(existing.Namespaced, tag.Namespaced, System.StringComparison.OrdinalIgnoreCase))) {
 				return;
 			}
 
