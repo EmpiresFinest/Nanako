@@ -342,21 +342,26 @@ namespace Hatate
 
 				JObject header2 = (JObject)result.GetValue("header");
 				JObject data = (JObject)result.GetValue("data");
-				JArray extUrls = (JArray)data.GetValue("ext_urls");
+				JToken extUrls = data.GetValue("ext_urls");
 
-				string similarity = (string)header2.GetValue("similarity");
-				string thumbnail = (string)header2.GetValue("thumbnail");
+				// A result with no external URLs can't produce a match.
+				if (extUrls == null || extUrls.Type != JTokenType.Array) {
+					continue;
+				}
+
+				string similarity = GetString(header2, "similarity");
+				string thumbnail = GetString(header2, "thumbnail");
 
 				// Common
-				string source = (string)data.GetValue("source");
-				string title = (string)data.GetValue("title");
-				string memberName = (string)data.GetValue("member_name");
-				string memberId = (string)data.GetValue("member_id");
+				string source = GetString(data, "source");
+				string title = GetString(data, "title");
+				string memberName = GetString(data, "member_name");
+				string memberId = GetString(data, "member_id");
 
 				if (this.titleTagNamespace.Enabled && !string.IsNullOrWhiteSpace(title)) resultTags.Add(new Tag(title, this.titleTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
 
 				// Pixiv
-				string pixivId = (string)data.GetValue("pixiv_id");
+				string pixivId = GetString(data, "pixiv_id");
 				bool hasPixivId = !string.IsNullOrWhiteSpace(pixivId);
 
 				if (hasPixivId) {
@@ -366,45 +371,47 @@ namespace Hatate
 				}
 
 				// Danbooru / Gelbooru
-				string danbooruId = (string)data.GetValue("danbooru_id");
-				string gelbooruId = (string)data.GetValue("gelbooru_id");
-				string creator = (string)data.GetValue("creator");
-				string material = (string)data.GetValue("material");
-				string characters = (string)data.GetValue("characters");
+				string danbooruId = GetString(data, "danbooru_id");
+				string gelbooruId = GetString(data, "gelbooru_id");
 
 				if (this.danbooruIdTagNamespace.Enabled && !string.IsNullOrWhiteSpace(danbooruId)) resultTags.Add(new Tag(danbooruId, this.danbooruIdTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
 				if (this.gelbooruIdTagNamespace.Enabled && !string.IsNullOrWhiteSpace(gelbooruId)) resultTags.Add(new Tag(gelbooruId, this.gelbooruIdTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
-				if (this.creatorTagNamespace.Enabled && !string.IsNullOrWhiteSpace(creator)) resultTags.Add(new Tag(creator, this.creatorTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
 
-				// SauceNAO packs multiple materials/characters into one field, separated by
-				// commas or newlines (e.g. "fate/grand order, fate (series)"). Split so each
-				// becomes its own tag instead of one combined, invalid tag.
-				if (this.materialTagNamespace.Enabled && !string.IsNullOrWhiteSpace(material)) {
-					foreach (string value in SplitMultiValue(material)) {
+				// creator / material / characters may each hold several values: either a
+				// JSON array (some indexes) or one comma/newline-separated string. Emit
+				// one tag per value either way.
+				if (this.creatorTagNamespace.Enabled) {
+					foreach (string value in GetMultiValues(data, "creator")) {
+						resultTags.Add(new Tag(value, this.creatorTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
+					}
+				}
+
+				if (this.materialTagNamespace.Enabled) {
+					foreach (string value in GetMultiValues(data, "material")) {
 						resultTags.Add(new Tag(value, this.materialTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
 					}
 				}
 
-				if (this.characterTagNamespace.Enabled && !string.IsNullOrWhiteSpace(characters)) {
-					foreach (string value in SplitMultiValue(characters)) {
+				if (this.characterTagNamespace.Enabled) {
+					foreach (string value in GetMultiValues(data, "characters")) {
 						resultTags.Add(new Tag(value, this.characterTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
 					}
 				}
 
 				// Mangaupdates (overwrite the source from Danbooru/Gelbooru as there's normally only one or the other for a result)
-				string muId = (string)data.GetValue("mu_id");
-				string part = (string)data.GetValue("part");
-				string type = (string)data.GetValue("type");
+				string muId = GetString(data, "mu_id");
+				string part = GetString(data, "part");
+				string type = GetString(data, "type");
 
 				if (this.mangaUpdateIdTagNamespace.Enabled && !string.IsNullOrWhiteSpace(muId)) resultTags.Add(new Tag(muId, this.mangaUpdateIdTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
 				if (this.partTagNamespace.Enabled && !string.IsNullOrWhiteSpace(part)) resultTags.Add(new Tag(part, this.partTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
 				if (this.typeTagNamespace.Enabled && !string.IsNullOrWhiteSpace(type)) resultTags.Add(new Tag(type, this.typeTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
 
 				// Twitter
-				string createdAt = (string)data.GetValue("created_at");
-				string tweetId = (string)data.GetValue("tweet_id");
-				string twitterUserId = (string)data.GetValue("twitter_user_id");
-				string twitterUserHandle = (string)data.GetValue("twitter_user_handle");
+				string createdAt = GetString(data, "created_at");
+				string tweetId = GetString(data, "tweet_id");
+				string twitterUserId = GetString(data, "twitter_user_id");
+				string twitterUserHandle = GetString(data, "twitter_user_handle");
 
 				if (this.createdAtTagNamespace.Enabled && !string.IsNullOrWhiteSpace(createdAt)) resultTags.Add(new Tag(createdAt, this.createdAtTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
 				if (this.tweetIdTagNamespace.Enabled && !string.IsNullOrWhiteSpace(tweetId)) resultTags.Add(new Tag(tweetId, this.tweetIdTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
@@ -412,7 +419,7 @@ namespace Hatate
 				if (this.twitterUserHandleTagNamespace.Enabled && !string.IsNullOrWhiteSpace(twitterUserHandle)) resultTags.Add(new Tag(twitterUserHandle, this.twitterUserHandleTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
 
 				// Nico Nico Seiga
-				string seigaId = (string)data.GetValue("seiga_id");
+				string seigaId = GetString(data, "seiga_id");
 				bool hasSeigaId = !string.IsNullOrWhiteSpace(seigaId);
 
 				if (hasSeigaId) {
@@ -424,11 +431,17 @@ namespace Hatate
 					if (this.seigaMemberIdTagNamespace.Enabled && !string.IsNullOrWhiteSpace(memberId)) resultTags.Add(new Tag(memberId, this.seigaMemberIdTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
 				}
 
-				foreach (string extUrl in extUrls) {
+				foreach (JToken extUrl in extUrls) {
+					string url = extUrl != null ? extUrl.ToString() : null;
+
+					if (string.IsNullOrWhiteSpace(url)) {
+						continue;
+					}
+
 					// Pass the original-source URL along when SauceNAO provided one (the
 					// condition was previously inverted, so SourceUrl was never set and the
 					// review UI's "Open source" link never appeared for JSON results).
-					this.AddMatch(extUrl, thumbnail, similarity, resultTags, !string.IsNullOrWhiteSpace(source) ? source : null);
+					this.AddMatch(url, thumbnail, similarity, resultTags, !string.IsNullOrWhiteSpace(source) ? source : null);
 				}
 			}
 		}
@@ -457,6 +470,76 @@ namespace Hatate
 			}
 
 			this.matches.Add(match);
+		}
+
+		/// <summary>
+		/// Read a JSON field as a string, tolerating the shape differences between
+		/// SauceNAO's indexes: the same field can be a string for one index and an
+		/// array for another (e.g. "creator"), and a plain cast throws
+		/// "Can not convert Array to String" — killing the whole response parse.
+		/// For arrays, the first non-empty entry is returned.
+		/// </summary>
+		private static string GetString(JObject obj, string key)
+		{
+			JToken token = obj != null ? obj.GetValue(key) : null;
+
+			if (token == null || token.Type == JTokenType.Null) {
+				return null;
+			}
+
+			if (token.Type == JTokenType.Array) {
+				foreach (JToken item in token) {
+					string value = item != null ? item.ToString() : null;
+
+					if (!string.IsNullOrWhiteSpace(value)) {
+						return value;
+					}
+				}
+
+				return null;
+			}
+
+			return token.ToString();
+		}
+
+		/// <summary>
+		/// Read a JSON field that may hold several values — either as a JSON array
+		/// (some indexes) or as one comma/newline-separated string — and yield each
+		/// individual, trimmed, non-empty value so each becomes its own tag.
+		/// </summary>
+		private static IEnumerable<string> GetMultiValues(JObject obj, string key)
+		{
+			JToken token = obj != null ? obj.GetValue(key) : null;
+
+			if (token == null || token.Type == JTokenType.Null) {
+				yield break;
+			}
+
+			if (token.Type == JTokenType.Array) {
+				foreach (JToken item in token) {
+					string value = item != null ? item.ToString() : null;
+
+					if (string.IsNullOrWhiteSpace(value)) {
+						continue;
+					}
+
+					foreach (string part in SplitMultiValue(value)) {
+						yield return part;
+					}
+				}
+
+				yield break;
+			}
+
+			string text = token.ToString();
+
+			if (string.IsNullOrWhiteSpace(text)) {
+				yield break;
+			}
+
+			foreach (string part in SplitMultiValue(text)) {
+				yield return part;
+			}
 		}
 
 		/// <summary>
