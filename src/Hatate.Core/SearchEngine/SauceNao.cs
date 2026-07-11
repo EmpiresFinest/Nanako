@@ -418,14 +418,17 @@ namespace Hatate
 				if (hasSeigaId) {
 					if (this.seigaIdTagNamespace.Enabled) resultTags.Add(new Tag(seigaId, this.seigaIdTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
 					if (this.seigaMemberNameTagNamespace.Enabled && !string.IsNullOrWhiteSpace(memberName)) resultTags.Add(new Tag(memberName, this.seigaMemberNameTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
-					// NOTE: faithfully ported from the original, which passes `.Enabled` (a bool) here, so this
-					// hits the Tag(string, bool parseNamespace) overload rather than supplying the namespace.
-					// Preserved as-is to avoid changing behaviour; revisit when reviewing tagging correctness.
-					if (this.seigaMemberIdTagNamespace.Enabled && !string.IsNullOrWhiteSpace(memberId)) resultTags.Add(new Tag(memberId, this.seigaMemberIdTagNamespace.Enabled) { Source = Enum.TagSource.SearchEngine });
+					// Upstream bug fixed here: the original passed `.Enabled` (a bool) into the
+					// Tag(string, bool parseNamespace) overload, producing a bare numeric tag
+					// (e.g. "12345") instead of a namespaced "seiga-member-id:12345".
+					if (this.seigaMemberIdTagNamespace.Enabled && !string.IsNullOrWhiteSpace(memberId)) resultTags.Add(new Tag(memberId, this.seigaMemberIdTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
 				}
 
 				foreach (string extUrl in extUrls) {
-					this.AddMatch(extUrl, thumbnail, similarity, resultTags, string.IsNullOrWhiteSpace(source) ? source : null);
+					// Pass the original-source URL along when SauceNAO provided one (the
+					// condition was previously inverted, so SourceUrl was never set and the
+					// review UI's "Open source" link never appeared for JSON results).
+					this.AddMatch(extUrl, thumbnail, similarity, resultTags, !string.IsNullOrWhiteSpace(source) ? source : null);
 				}
 			}
 		}

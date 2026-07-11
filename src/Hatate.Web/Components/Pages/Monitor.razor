@@ -79,11 +79,11 @@
         <div class="small text-secondary mt-3">
             @if (Mon.TagOnly)
             {
-                <text>Detects inbox files with <strong>no tags</strong> (regardless of URLs) and tags each <code>@Opt.Default.ProcessingTag</code>. It does <strong>not</strong> search or send anything.</text>
+                <text>Detects inbox files with <strong>no tags</strong> (regardless of URLs) and queues each with <code>@Opt.Default.ProcessingTag</code>. It does <strong>not</strong> search or send anything.</text>
             }
             else
             {
-                <text>Detects inbox files with <strong>no tags</strong> (regardless of URLs), tags each <code>@Opt.Default.ProcessingTag</code>, searches it, sends the result, and always applies a found / not-found tag so it's never reprocessed.</text>
+                <text>Two stages: new inbox files with <strong>no tags</strong> (regardless of URLs) are queued with <code>@Opt.Default.ProcessingTag</code>; then anything in the inbox carrying that tag — including files left over from an interrupted or rate-limited pass — is searched, sent, given a terminal found / not-found / replaced tag, and cleared from the queue.</text>
             }
             Interval and batch size are in <a href="settings">Settings → Automation</a>.
         </div>
