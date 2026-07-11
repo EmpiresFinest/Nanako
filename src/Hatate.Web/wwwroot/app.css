@@ -1,39 +1,248 @@
+/* ============================================================
+   Hanate dark theme
+   Layered on top of Bootstrap 5.3's native dark mode
+   (data-bs-theme="dark" is set on <html> in App.razor).
+   ============================================================ */
+
+:root {
+    /* Palette */
+    --hn-bg: #0e1114;            /* page background */
+    --hn-panel: #171b21;         /* cards / sidebar */
+    --hn-panel-2: #1e242c;       /* card headers, hover surfaces */
+    --hn-inset: #12161b;         /* form fields, code, table stripes */
+    --hn-border: #2a313a;
+    --hn-text: #d5dae2;
+    --hn-text-dim: #99a1ad;
+    --hn-accent: #7c8cf8;        /* soft indigo (nods to the old sidebar gradient) */
+    --hn-accent-strong: #5468e8; /* buttons / active elements */
+    --hn-accent-soft: rgba(124, 140, 248, 0.14);
+}
+
 html, body {
-    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
-a, .btn-link {
-    color: #006bb7;
+/* ---- Bootstrap dark-mode variable overrides ---- */
+[data-bs-theme=dark] {
+    --bs-body-bg: var(--hn-bg);
+    --bs-body-color: var(--hn-text);
+    --bs-secondary-color: var(--hn-text-dim);
+    --bs-secondary-bg: var(--hn-panel-2);
+    --bs-tertiary-bg: var(--hn-panel-2);
+    --bs-border-color: var(--hn-border);
+    --bs-link-color: var(--hn-accent);
+    --bs-link-hover-color: #a2adff;
+    --bs-link-color-rgb: 124, 140, 248;
+    --bs-link-hover-color-rgb: 162, 173, 255;
+    --bs-code-color: #b8a5ff;
 }
 
-.btn-primary {
-    color: #fff;
-    background-color: #1b6ec2;
-    border-color: #1861ac;
-}
-
-.btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
-  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #258cfb;
-}
-
-.content {
-    padding-top: 1.1rem;
+/* ---- Typography ---- */
+h1 {
+    font-size: 1.55rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
 }
 
 h1:focus {
     outline: none;
 }
 
+h2 { font-size: 1.3rem; font-weight: 600; }
+h3 { font-size: 1.1rem; font-weight: 600; }
+
+code {
+    background: var(--hn-inset);
+    border: 1px solid var(--hn-border);
+    border-radius: 4px;
+    padding: 0.1em 0.35em;
+    font-size: 0.85em;
+}
+
+/* ---- Cards ---- */
+.card {
+    --bs-card-bg: var(--hn-panel);
+    --bs-card-border-color: var(--hn-border);
+    --bs-card-cap-bg: var(--hn-panel-2);
+    border-radius: 0.6rem;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 28px -18px rgba(0, 0, 0, 0.6);
+}
+
+.card-header {
+    font-weight: 600;
+    border-bottom: 1px solid var(--hn-border);
+}
+
+/* ---- Tables ---- */
+.table {
+    --bs-table-bg: transparent;
+    --bs-table-border-color: var(--hn-border);
+    --bs-table-striped-bg: rgba(255, 255, 255, 0.025);
+    --bs-table-hover-bg: var(--hn-accent-soft);
+}
+
+.table > :not(caption) > * > * {
+    padding-top: 0.45rem;
+    padding-bottom: 0.45rem;
+}
+
+.table thead th {
+    color: var(--hn-text-dim);
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    border-bottom-width: 1px;
+}
+
+/* ---- Forms ---- */
+.form-control, .form-select {
+    background-color: var(--hn-inset);
+    border-color: var(--hn-border);
+}
+
+.form-control:focus, .form-select:focus {
+    background-color: var(--hn-inset);
+    border-color: var(--hn-accent);
+    box-shadow: 0 0 0 0.2rem var(--hn-accent-soft);
+}
+
+.form-check-input {
+    background-color: var(--hn-inset);
+    border-color: #3d4550;
+}
+
+.form-check-input:checked {
+    background-color: var(--hn-accent-strong);
+    border-color: var(--hn-accent-strong);
+}
+
+.form-check-input:focus {
+    border-color: var(--hn-accent);
+    box-shadow: 0 0 0 0.2rem var(--hn-accent-soft);
+}
+
+.input-group-text {
+    background-color: var(--hn-panel-2);
+    border-color: var(--hn-border);
+    color: var(--hn-text-dim);
+}
+
+/* ---- Buttons ---- */
+.btn {
+    border-radius: 0.45rem;
+}
+
+.btn-primary {
+    --bs-btn-bg: var(--hn-accent-strong);
+    --bs-btn-border-color: var(--hn-accent-strong);
+    --bs-btn-hover-bg: #6579f2;
+    --bs-btn-hover-border-color: #6579f2;
+    --bs-btn-active-bg: #4a5dd6;
+    --bs-btn-active-border-color: #4a5dd6;
+    --bs-btn-color: #fff;
+    --bs-btn-hover-color: #fff;
+    --bs-btn-active-color: #fff;
+}
+
+.btn-outline-primary {
+    --bs-btn-color: var(--hn-accent);
+    --bs-btn-border-color: #48549e;
+    --bs-btn-hover-bg: var(--hn-accent-strong);
+    --bs-btn-hover-border-color: var(--hn-accent-strong);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-active-bg: var(--hn-accent-strong);
+    --bs-btn-active-border-color: var(--hn-accent-strong);
+}
+
+.btn-outline-secondary {
+    --bs-btn-color: var(--hn-text-dim);
+    --bs-btn-border-color: #3d4550;
+    --bs-btn-hover-bg: var(--hn-panel-2);
+    --bs-btn-hover-border-color: #4a535f;
+    --bs-btn-hover-color: var(--hn-text);
+    --bs-btn-active-bg: var(--hn-panel-2);
+    --bs-btn-active-border-color: #4a535f;
+    --bs-btn-active-color: var(--hn-text);
+}
+
+.btn:focus-visible, .btn:active:focus, .btn-link.nav-link:focus {
+    box-shadow: 0 0 0 0.2rem var(--hn-accent-soft);
+}
+
+/* ---- Badges ---- */
+.badge {
+    font-weight: 600;
+    letter-spacing: 0.01em;
+}
+
+/* The "hidden tag" badges use bg-light in markup; keep them muted in the dark UI. */
+[data-bs-theme=dark] .badge.bg-light {
+    background-color: var(--hn-panel-2) !important;
+    color: var(--hn-text-dim) !important;
+    border-color: var(--hn-border) !important;
+}
+
+/* ---- Nav tabs (Settings page) ---- */
+.nav-tabs {
+    --bs-nav-tabs-border-color: var(--hn-border);
+    --bs-nav-tabs-link-active-bg: var(--hn-panel);
+    --bs-nav-tabs-link-active-border-color: var(--hn-border) var(--hn-border) var(--hn-panel);
+    --bs-nav-tabs-link-active-color: var(--hn-text);
+    --bs-nav-tabs-link-hover-border-color: var(--hn-border) var(--hn-border) var(--hn-border);
+}
+
+.nav-tabs .nav-link {
+    color: var(--hn-text-dim);
+}
+
+.nav-tabs .nav-link:hover {
+    color: var(--hn-text);
+}
+
+/* ---- Alerts / list groups pick up bootstrap dark defaults; just soften radius ---- */
+.alert {
+    border-radius: 0.6rem;
+}
+
+/* ---- Scrollbars ---- */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: #39424e transparent;
+}
+
+::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #39424e;
+    border-radius: 5px;
+    border: 2px solid var(--hn-bg);
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+/* ---- Layout ---- */
+.content {
+    padding-top: 1.1rem;
+    padding-bottom: 2rem;
+}
+
+/* ---- Validation (Blazor defaults, re-tinted) ---- */
 .valid.modified:not([type=checkbox]) {
-    outline: 1px solid #26b050;
+    outline: 1px solid #3ddc84;
 }
 
 .invalid {
-    outline: 1px solid #e50000;
+    outline: 1px solid #ff5c5c;
 }
 
 .validation-message {
-    color: #e50000;
+    color: #ff5c5c;
 }
 
 .blazor-error-boundary {
@@ -47,5 +256,5 @@ h1:focus {
     }
 
 .darker-border-checkbox.form-check-input {
-    border-color: #929292;
+    border-color: #4a535f;
 }
