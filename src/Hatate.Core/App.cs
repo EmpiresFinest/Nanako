@@ -19,7 +19,7 @@ namespace Hatate
 	{
 		public const ushort RELEASE_NUMBER = 15;
 
-		public const string GITHUB_REPOSITORY     = "/EmpiresFinest/Hanate";
+		public const string GITHUB_REPOSITORY     = "/EmpiresFinest/Nanako";
 		public const string GITHUB_LATEST_RELEASE = "/releases/latest";
 
 		public static HydrusApi hydrusApi = new HydrusApi();

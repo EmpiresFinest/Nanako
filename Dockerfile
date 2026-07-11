@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ----------------------------------------------------------------------------
-# Hanate — Blazor Server web UI for tagging Hydrus images (SauceNAO/IQDB + a
+# Nanako — Blazor Server web UI for tagging Hydrus images (SauceNAO/IQDB + a
 # local ONNX AI failover). Linux/amd64 image for Unraid.
 # ----------------------------------------------------------------------------
 

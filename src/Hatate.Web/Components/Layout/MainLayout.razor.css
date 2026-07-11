@@ -9,12 +9,14 @@ main {
 }
 
 .sidebar {
-    background-image: linear-gradient(180deg, rgb(5, 39, 103) 0%, #3a0647 70%);
+    background-color: #12151a;
+    border-right: 1px solid var(--hn-border);
 }
 
 .top-row {
-    background-color: #f7f7f7;
-    border-bottom: 1px solid #d6d5d5;
+    background-color: rgba(14, 17, 20, 0.85);
+    backdrop-filter: blur(6px);
+    border-bottom: 1px solid var(--hn-border);
     justify-content: flex-end;
     height: 3.5rem;
     display: flex;
@@ -25,10 +27,13 @@ main {
         white-space: nowrap;
         margin-left: 1.5rem;
         text-decoration: none;
+        color: var(--hn-text-dim);
+        font-size: 0.85rem;
     }
 
     .top-row ::deep a:hover, .top-row ::deep .btn-link:hover {
-        text-decoration: underline;
+        color: var(--hn-text);
+        text-decoration: none;
     }
 
     .top-row ::deep a:first-child {
@@ -52,7 +57,7 @@ main {
     }
 
     .sidebar {
-        width: 250px;
+        width: 240px;
         height: 100vh;
         position: sticky;
         top: 0;
@@ -77,9 +82,11 @@ main {
 }
 
 #blazor-error-ui {
-    background: lightyellow;
+    background: #43381a;
+    color: #ffd875;
+    border-top: 1px solid #6b5a2a;
     bottom: 0;
-    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+    box-shadow: 0 -1px 6px rgba(0, 0, 0, 0.4);
     display: none;
     left: 0;
     padding: 0.6rem 1.25rem 0.7rem 1.25rem;

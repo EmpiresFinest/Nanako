@@ -5,14 +5,16 @@ name: Build and publish Docker image
 
 on:
   push:
-    branches: [main]
+    # ui-refresh builds a separately-tagged image (ghcr.io/…/nanako:ui-refresh)
+    # so the GUI work can be tested on Unraid without touching :latest.
+    branches: [main, ui-refresh]
     tags: ['v*']
   workflow_dispatch:
 
 env:
   REGISTRY: ghcr.io
   # Must be lowercase for GHCR.
-  IMAGE_NAME: empiresfinest/hanate
+  IMAGE_NAME: empiresfinest/nanako
 
 jobs:
   build-and-push:
@@ -42,6 +44,7 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch,enable=${{ github.ref_name != 'main' }}
             type=sha,format=short
             type=ref,event=tag
 
