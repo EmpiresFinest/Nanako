@@ -1,8 +1,12 @@
-# Hanate
+# Nanako
 
-A Dockerized, web-based reimagining of [hatate-iqdb-tagger](https://github.com/nostrenz/hatate-iqdb-tagger) for self-hosting (e.g. on Unraid).
+A Dockerized, web-based reimagining of [hatate-iqdb-tagger](https://github.com/nostrenz/hatate-iqdb-tagger) for self-hosting (e.g. on Unraid), fronted by Nanako, the project mascot.
 
-> Note: the internal .NET namespace and project names (`Hatate.Core`, `Hatate.Web`) still carry the original name; only the product/repo is branded **Hanate**.
+<p align="center">
+  <img src="assets/chibinanakofixcrop.png" alt="Nanako, the project mascot" width="220" />
+</p>
+
+> Note: the internal .NET namespace and project names (`Hatate.Core`, `Hatate.Web`) still carry the original name; only the product/repo is branded **Nanako** (formerly Hanate).
 
 It queries a [Hydrus](https://hydrusnetwork.github.io/hydrus/) instance for images (by tag, e.g. `hatate:processing`), looks them up on **SauceNAO** and **IQDB**, lets you review matches in the browser, and writes tags / source URLs back to Hydrus.
 
@@ -22,7 +26,7 @@ The original is a Windows-only **WPF / .NET Framework 4.8** desktop app. This pr
 Requires the **.NET 8 SDK**.
 
 ```sh
-dotnet build Hanate.sln
+dotnet build Nanako.sln
 dotnet run --project src/Hatate.Web
 ```
 
