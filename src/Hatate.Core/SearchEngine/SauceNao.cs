@@ -375,8 +375,21 @@ namespace Hatate
 				if (this.danbooruIdTagNamespace.Enabled && !string.IsNullOrWhiteSpace(danbooruId)) resultTags.Add(new Tag(danbooruId, this.danbooruIdTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
 				if (this.gelbooruIdTagNamespace.Enabled && !string.IsNullOrWhiteSpace(gelbooruId)) resultTags.Add(new Tag(gelbooruId, this.gelbooruIdTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
 				if (this.creatorTagNamespace.Enabled && !string.IsNullOrWhiteSpace(creator)) resultTags.Add(new Tag(creator, this.creatorTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
-				if (this.materialTagNamespace.Enabled && !string.IsNullOrWhiteSpace(material)) resultTags.Add(new Tag(material, this.materialTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
-				if (this.characterTagNamespace.Enabled && !string.IsNullOrWhiteSpace(characters)) resultTags.Add(new Tag(characters, this.characterTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
+
+				// SauceNAO packs multiple materials/characters into one field, separated by
+				// commas or newlines (e.g. "fate/grand order, fate (series)"). Split so each
+				// becomes its own tag instead of one combined, invalid tag.
+				if (this.materialTagNamespace.Enabled && !string.IsNullOrWhiteSpace(material)) {
+					foreach (string value in SplitMultiValue(material)) {
+						resultTags.Add(new Tag(value, this.materialTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
+					}
+				}
+
+				if (this.characterTagNamespace.Enabled && !string.IsNullOrWhiteSpace(characters)) {
+					foreach (string value in SplitMultiValue(characters)) {
+						resultTags.Add(new Tag(value, this.characterTagNamespace.Namespace) { Source = Enum.TagSource.SearchEngine });
+					}
+				}
 
 				// Mangaupdates (overwrite the source from Danbooru/Gelbooru as there's normally only one or the other for a result)
 				string muId = (string)data.GetValue("mu_id");
@@ -441,6 +454,22 @@ namespace Hatate
 			}
 
 			this.matches.Add(match);
+		}
+
+		/// <summary>
+		/// Split a SauceNAO field that may hold several values into individual, trimmed,
+		/// non-empty entries. SauceNAO separates multiple materials/characters with commas
+		/// or newlines, so each value becomes its own tag rather than one combined tag.
+		/// </summary>
+		private static IEnumerable<string> SplitMultiValue(string value)
+		{
+			foreach (string part in value.Split('\n', ',')) {
+				string trimmed = part.Trim();
+
+				if (trimmed.Length > 0) {
+					yield return trimmed;
+				}
+			}
 		}
 
 		/// <summary>
