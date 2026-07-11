@@ -1,5 +1,5 @@
 /* ============================================================
-   Hanate dark theme
+   Nanako dark theme
    Layered on top of Bootstrap 5.3's native dark mode
    (data-bs-theme="dark" is set on <html> in App.razor).
    ============================================================ */
@@ -181,6 +181,55 @@ code {
     background-color: var(--hn-panel-2) !important;
     color: var(--hn-text-dim) !important;
     border-color: var(--hn-border) !important;
+}
+
+/* ---- List groups (result list, Case-2 jobs, monitor log) ---- */
+.list-group {
+    --bs-list-group-bg: var(--hn-panel);
+    --bs-list-group-border-color: var(--hn-border);
+    --bs-list-group-color: var(--hn-text);
+    --bs-list-group-action-hover-bg: var(--hn-panel-2);
+    --bs-list-group-action-hover-color: var(--hn-text);
+    --bs-list-group-active-bg: var(--hn-accent-soft);
+    --bs-list-group-active-border-color: rgba(124, 140, 248, 0.45);
+    --bs-list-group-active-color: #fff;
+}
+
+/* The monitor's activity log: a quiet terminal look. */
+.list-group-flush.font-monospace {
+    --bs-list-group-bg: var(--hn-inset);
+    --bs-list-group-color: #a9b6c6;
+    font-size: 0.8rem;
+}
+
+/* ---- Progress (search progress bar) ---- */
+.progress {
+    background-color: var(--hn-inset);
+}
+
+.progress-bar {
+    background-color: var(--hn-accent-strong);
+}
+
+/* ---- Dark-mode fixes for stock badge/table variants ---- */
+/* "Not found" uses bg-dark, which vanishes on a dark page — lift it to slate. */
+[data-bs-theme=dark] .badge.bg-dark {
+    background-color: #3d4553 !important;
+}
+
+/* Error rows in the Logs table use table-warning, whose stock colors stay
+   light-mode yellow; re-tint as a translucent amber wash instead. */
+[data-bs-theme=dark] .table-warning {
+    --bs-table-bg: rgba(255, 193, 7, 0.09);
+    --bs-table-color: var(--hn-text);
+    --bs-table-border-color: var(--hn-border);
+    --bs-table-striped-bg: rgba(255, 193, 7, 0.12);
+    --bs-table-hover-bg: rgba(255, 193, 7, 0.14);
+}
+
+hr {
+    border-color: var(--hn-border);
+    opacity: 1;
 }
 
 /* ---- Nav tabs (Settings page) ---- */

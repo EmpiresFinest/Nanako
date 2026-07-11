@@ -1,11 +1,11 @@
-# Deploying Hanate (Docker / Unraid)
+# Deploying Nanako (Docker / Unraid)
 
-Hanate ships as a single Linux container. **You don't build it** — GitHub
+Nanako ships as a single Linux container. **You don't build it** — GitHub
 Actions builds the `linux/amd64` image on every push to `main` and publishes it
 to the GitHub Container Registry (GHCR) at:
 
 ```
-ghcr.io/empiresfinest/hanate:latest
+ghcr.io/empiresfinest/nanako:latest
 ```
 
 Unraid (or any Docker host) just pulls it. Nothing to install on the server or
@@ -13,7 +13,7 @@ your PC.
 
 > **One-time setup:** the GHCR package must be reachable by your server.
 > - **Public package (simplest):** on GitHub → your profile → **Packages** →
->   `hanate` → **Package settings** → **Change visibility → Public**. The image
+>   `nanako` → **Package settings** → **Change visibility → Public**. The image
 >   holds no secrets (your Hydrus key lives in the mounted `/config` volume, not
 >   the image), so public is safe. Then Unraid pulls with no credentials.
 > - **Private package:** create a GitHub Personal Access Token with
@@ -24,22 +24,22 @@ your PC.
 
 ### Unraid template (recommended)
 
-Copy [`unraid/hanate.xml`](unraid/hanate.xml) to
-`/boot/config/plugins/dockerMan/templates-user/hanate.xml` on the server, then
-**Docker → Add Container → Template: Hanate**. It points at the GHCR image and
+Copy [`unraid/nanako.xml`](unraid/nanako.xml) to
+`/boot/config/plugins/dockerMan/templates-user/nanako.xml` on the server, then
+**Docker → Add Container → Template: Nanako**. It points at the GHCR image and
 maps the three volumes and the web port for you. To grab a newer build later,
 use the container's **Force update**.
 
 ### Quick `docker run`
 
 ```sh
-docker run -d --name hanate \
+docker run -d --name nanako \
   -p 5099:8080 \
-  -v /mnt/user/appdata/hanate/config:/config \
-  -v /mnt/user/appdata/hanate/data:/data \
-  -v /mnt/user/appdata/hanate/models:/models \
+  -v /mnt/user/appdata/nanako/config:/config \
+  -v /mnt/user/appdata/nanako/data:/data \
+  -v /mnt/user/appdata/nanako/models:/models \
   --restart unless-stopped \
-  ghcr.io/empiresfinest/hanate:latest
+  ghcr.io/empiresfinest/nanako:latest
 ```
 
 Then open `http://<server-ip>:5099/`.
@@ -47,7 +47,7 @@ Then open `http://<server-ip>:5099/`.
 ### Building it yourself (optional)
 
 You never need to, but the `Dockerfile` at the repo root works with a plain
-`docker build -t hanate:latest .` on any Docker host.
+`docker build -t nanako:latest .` on any Docker host.
 
 ## 3. Volumes
 
@@ -73,6 +73,10 @@ them.
 
 ## Notes
 
+- **Existing installs (formerly "Hanate"):** your running container and its
+  `/mnt/user/appdata/hanate/*` volumes keep working — just point the container
+  at the new image name (`ghcr.io/empiresfinest/nanako:latest`) and keep your
+  existing volume mappings. No data migration needed.
 - **No GPU required.** Inference runs on CPU (a few seconds per image) — fine for
   a not-found failover.
 - The AI tagger loads `.ort` and `.onnx` models in the Hydrui packaging, so the
