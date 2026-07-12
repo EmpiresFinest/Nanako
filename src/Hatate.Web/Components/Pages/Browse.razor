@@ -1,0 +1,649 @@
+@page "/browse"
+@inject BrowseService Br
+@inject IJSRuntime JS
+@implements IDisposable
+@using Hatate.Web.Services
+@using Opt = Hatate.Properties.Settings
+
+<PageTitle>Nanako · Browse</PageTitle>
+
+<h1 class="mb-1">Browse</h1>
+<p class="text-secondary small mb-3">
+    Search and view your Hydrus files. Plain tags, wildcards (<code>character:*</code>), negation (<code>-tag</code>),
+    <code>a OR b</code> groups and <code>system:</code> predicates all work. Standalone — nothing here touches the tagging workflow.
+</p>
+
+@* ---------- Search ---------- *@
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="row g-2">
+            <div class="col-lg-7">
+                <label class="form-label small fw-bold" for="br-query">Query (comma or newline separated)</label>
+                <textarea id="br-query" class="form-control form-control-sm font-monospace" rows="2"
+                          placeholder="e.g. reaction:*, system:filetype = image, system:filesize &lt; 5MB"
+                          value="@Opt.Default.BrowseQuery" @onchange="@(e => SaveString(v => Opt.Default.BrowseQuery = v, e, trim: false))"></textarea>
+            </div>
+            <div class="col-lg-3">
+                <label class="form-label small fw-bold" for="br-predicate">Insert system predicate</label>
+                <select id="br-predicate" class="form-select form-select-sm" value="" @onchange="InsertPredicate">
+                    <option value="">— pick to append —</option>
+                    @foreach (var p in predicateExamples)
+                    {
+                        <option value="@p">@p</option>
+                    }
+                </select>
+                <div class="form-text">Free-typed predicates work too; anything Hydrus can't parse returns HTTP 400.</div>
+            </div>
+            <div class="col-lg-2 d-flex align-items-start pt-4">
+                @if (Br.IsSearching)
+                {
+                    <button class="btn btn-sm btn-danger w-100" @onclick="() => Br.CancelSearch()">Stop</button>
+                }
+                else
+                {
+                    <button class="btn btn-sm btn-primary w-100" @onclick="Search">Search</button>
+                }
+            </div>
+        </div>
+
+        <div class="row g-2 mt-1">
+            <div class="col-md-3">
+                <label class="form-label small fw-bold" for="br-fileservice">File service</label>
+                <select id="br-fileservice" class="form-select form-select-sm"
+                        value="@Opt.Default.BrowseFileServiceKey" @onchange="@(e => SaveString(v => Opt.Default.BrowseFileServiceKey = v, e))">
+                    <option value="">— default (local media) —</option>
+                    @foreach (var svc in fileServices)
+                    {
+                        <option value="@svc.Value">@svc.Key</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-bold" for="br-tagservice">Tag service</label>
+                <select id="br-tagservice" class="form-select form-select-sm"
+                        value="@Opt.Default.BrowseTagServiceKey" @onchange="@(e => SaveString(v => Opt.Default.BrowseTagServiceKey = v, e))">
+                    <option value="">— default (all known tags) —</option>
+                    @foreach (var svc in tagServices)
+                    {
+                        <option value="@svc.Value">@svc.Key</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold" for="br-sort">Sort by</label>
+                <select id="br-sort" class="form-select form-select-sm"
+                        value="@Opt.Default.BrowseSortType" @onchange="@(e => SaveInt(v => Opt.Default.BrowseSortType = v, e, 2))">
+                    @foreach (var s in sortOptions)
+                    {
+                        <option value="@s.Value">@s.Key</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-1">
+                <label class="form-label small fw-bold" for="br-order">Order</label>
+                <select id="br-order" class="form-select form-select-sm"
+                        value="@(Opt.Default.BrowseSortAsc ? "asc" : "desc")" @onchange="@(e => SaveBoolFromSelect(v => Opt.Default.BrowseSortAsc = v, e))">
+                    <option value="desc">↓ desc</option>
+                    <option value="asc">↑ asc</option>
+                </select>
+            </div>
+            <div class="col-md-1">
+                <label class="form-label small fw-bold" for="br-max" title="File ids kept from the search — raise for huge queries">Max</label>
+                <input id="br-max" type="number" min="1" max="100000" class="form-control form-control-sm"
+                       value="@Opt.Default.BrowseMaxResults" @onchange="@(e => SaveInt(v => Opt.Default.BrowseMaxResults = v, e, 2000))" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold" for="br-group" title="Stack files sharing a value in this namespace (ordered inside by their page: tag)">Group by namespace</label>
+                <input id="br-group" class="form-control form-control-sm font-monospace" placeholder="e.g. pages"
+                       value="@Opt.Default.BrowseGroupNamespace" @onchange="ChangeGroupNamespace" />
+            </div>
+        </div>
+
+        <details class="mt-2">
+            <summary class="small text-secondary" style="cursor:pointer;">hyshare sharing</summary>
+            <div class="row g-2 mt-1">
+                <div class="col-md-4">
+                    <label class="form-label small fw-bold" for="br-hyshare-url">hyshare base URL</label>
+                    <input id="br-hyshare-url" class="form-control form-control-sm" placeholder="https://share.example.com"
+                           value="@Opt.Default.BrowseHyshareBaseUrl" @onchange="@(e => SaveString(v => Opt.Default.BrowseHyshareBaseUrl = v, e))" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-bold" for="br-hyshare-prefix">Share tag prefix</label>
+                    <input id="br-hyshare-prefix" class="form-control form-control-sm font-monospace"
+                           value="@Opt.Default.BrowseHysharePrefix" @onchange="@(e => SaveString(v => Opt.Default.BrowseHysharePrefix = v, e))" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-bold" for="br-hyshare-service">Share tag service (the one hyshare reads)</label>
+                    <select id="br-hyshare-service" class="form-select form-select-sm"
+                            value="@Opt.Default.BrowseHyshareTagServiceKey" @onchange="@(e => SaveString(v => Opt.Default.BrowseHyshareTagServiceKey = v, e))">
+                        <option value="">— pick a service —</option>
+                        @foreach (var svc in writableTagServices)
+                        {
+                            <option value="@svc.Value">@svc.Key</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <div class="form-text mt-4">Select files in the grid, then share them as a gallery. Single-file links are in the viewer.</div>
+                </div>
+            </div>
+        </details>
+    </div>
+</div>
+
+@if (Br.LastError != null)
+{
+    <div class="alert alert-warning py-2 small" style="white-space:pre-line;">@Br.LastError</div>
+}
+
+@* ---------- Selection / share bar ---------- *@
+@if (Br.Selected.Count > 0)
+{
+    <div class="card mb-2">
+        <div class="card-body py-2 d-flex flex-wrap gap-2 align-items-center">
+            <span class="small fw-bold">@Br.Selected.Count selected</span>
+            <input class="form-control form-control-sm font-monospace" style="max-width:14rem;" placeholder="gallery name"
+                   @bind="shareGalleryName" />
+            <button class="btn btn-sm btn-outline-success" @onclick="ShareSelection" disabled="@isSharing">
+                @(isSharing ? "Sharing…" : "Share via hyshare")
+            </button>
+            @if (shareResultUrl != null)
+            {
+                <input class="form-control form-control-sm font-monospace" style="max-width:22rem;" readonly value="@shareResultUrl" />
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => CopyToClipboard(shareResultUrl)">Copy</button>
+            }
+            <button class="btn btn-sm btn-outline-secondary ms-auto" @onclick="() => Br.ClearSelection()">Clear selection</button>
+        </div>
+    </div>
+}
+
+@* ---------- Results ---------- *@
+@if (Br.IsSearching || Br.TotalMatches > 0 || Br.Items.Count > 0)
+{
+    <div class="d-flex flex-wrap align-items-center gap-2 small text-secondary mb-2">
+        @if (Br.IsSearching)
+        {
+            <span>Searching… @(Br.TotalMatches > 0 ? $"{Br.LoadedCount}/{(Br.Truncated ? Opt.Default.BrowseMaxResults : Br.TotalMatches)} loaded" : "")</span>
+        }
+        else
+        {
+            <span>
+                @Br.TotalMatches file(s)@(Br.Truncated ? $" — showing first {Br.Items.Count}" : "")
+                @(Br.Groups.Count != Br.Items.Count ? $" · {Br.Groups.Count} group(s)" : "")
+            </span>
+        }
+        @if (Br.Groups.Count > 0)
+        {
+            <span class="ms-auto d-flex align-items-center gap-1">
+                <button class="btn btn-sm btn-outline-secondary py-0" @onclick="() => Br.SelectPage()">Select page</button>
+                <button class="btn btn-sm btn-outline-secondary py-0" disabled="@(Br.CurrentPage <= 1)" @onclick="() => Br.GoToPage(Br.CurrentPage - 1)">‹</button>
+                <span>page @Br.CurrentPage / @Br.PageCount</span>
+                <button class="btn btn-sm btn-outline-secondary py-0" disabled="@(Br.CurrentPage >= Br.PageCount)" @onclick="() => Br.GoToPage(Br.CurrentPage + 1)">›</button>
+            </span>
+        }
+    </div>
+
+    <div class="browse-grid">
+        @foreach (var group in Br.PageGroups)
+        {
+            var g = group;
+            <div class="browse-cell @(Br.IsGroupSelected(g) ? "selected" : "")" title="@CellTitle(g)">
+                <img src="@($"img/browse/{g.Cover.FileId}")" alt="file @g.Cover.FileId" loading="lazy"
+                     @onclick="() => OpenViewer(g)" />
+                <span class="browse-check" @onclick="() => Br.ToggleGroupSelected(g)"
+                      title="@(Br.IsGroupSelected(g) ? "Deselect" : "Select")">
+                    @(Br.IsGroupSelected(g) ? "☑" : "☐")
+                </span>
+                @if (g.IsStack)
+                {
+                    <span class="browse-badge stack">@g.Files.Count ▤ @g.Key</span>
+                }
+                else
+                {
+                    @if (g.Cover.IsVideo)
+                    {
+                        <span class="browse-badge">▶ @g.Cover.PrettyDuration</span>
+                    }
+                    @if (g.Cover.IsInbox)
+                    {
+                        <span class="browse-dot" title="In inbox"></span>
+                    }
+                }
+            </div>
+        }
+    </div>
+}
+else if (!Br.IsSearching)
+{
+    <div class="text-secondary small">No results loaded. Enter a query (or leave it empty for everything) and press <strong>Search</strong>.</div>
+}
+
+@* ---------- Viewer lightbox ---------- *@
+@if (Br.ViewerItem is { } cur)
+{
+    <div class="browse-viewer" tabindex="0" @ref="viewerRef" @onkeydown="ViewerKeyDown" @onclick="() => Br.CloseViewer()">
+        <div class="viewer-stage" @onclick:stopPropagation="true">
+            <button class="viewer-nav prev" @onclick="() => Br.ViewerMove(-1)" disabled="@(Br.ViewerIndex <= 0)">‹</button>
+            <div class="viewer-media">
+                @if (cur.IsVideo)
+                {
+                    <video src="@($"file/browse/{cur.FileId}")" controls autoplay loop></video>
+                }
+                else
+                {
+                    <img src="@($"file/browse/{cur.FileId}")" alt="file @cur.FileId" />
+                }
+            </div>
+            <button class="viewer-nav next" @onclick="() => Br.ViewerMove(1)" disabled="@(Br.ViewerIndex >= Br.ViewerList!.Count - 1)">›</button>
+        </div>
+
+        <div class="viewer-side @(showInfo ? "" : "collapsed")" @onclick:stopPropagation="true">
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <span class="small text-secondary">@(Br.ViewerIndex + 1) / @Br.ViewerList!.Count</span>
+                <button class="btn btn-sm btn-outline-secondary py-0 ms-auto" @onclick="() => showInfo = !showInfo">@(showInfo ? "Hide info" : "Info")</button>
+                <button class="btn btn-sm btn-outline-secondary py-0" @onclick="() => Br.CloseViewer()">✕</button>
+            </div>
+
+            @if (showInfo)
+            {
+                <div class="small mb-2">
+                    <div>@cur.Width×@cur.Height · @cur.PrettySize · <span class="font-monospace">@cur.Mime</span>@(cur.PrettyDuration != null ? $" · {cur.PrettyDuration}" : "")@(cur.HasAudio ? " · 🔊" : "")</div>
+                    <div class="text-secondary">
+                        imported @FormatTime(cur.TimeImported) · modified @FormatTime(cur.TimeModified)
+                        @if (cur.IsTrashed)
+                        {
+                            <span class="badge bg-danger ms-1">trashed</span>
+                        }
+                    </div>
+                </div>
+
+                <div class="d-flex flex-wrap gap-1 mb-2">
+                    @if (cur.IsInbox)
+                    {
+                        <button class="btn btn-sm btn-outline-success py-0" @onclick="() => Br.ArchiveAsync(cur)">Archive</button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-sm btn-outline-secondary py-0" @onclick="() => Br.UnarchiveAsync(cur)">Back to inbox</button>
+                    }
+                    <a class="btn btn-sm btn-outline-secondary py-0" href="@($"file/browse/{cur.FileId}")" target="_blank">Open raw</a>
+                    @if (BrowseService.HyshareViewUrl(cur) is { } shareUrl)
+                    {
+                        <button class="btn btn-sm btn-outline-info py-0" @onclick="() => CopyToClipboard(shareUrl)">Copy hyshare link</button>
+                    }
+                </div>
+
+                @if (copiedFlash != null)
+                {
+                    <div class="small text-success mb-2">@copiedFlash</div>
+                }
+
+                @foreach (var svc in cur.TagsByService)
+                {
+                    <div class="mb-2">
+                        <div class="small fw-bold text-secondary">@svc.Key</div>
+                        <div class="d-flex flex-wrap gap-1">
+                            @foreach (var tag in svc.Value)
+                            {
+                                var t = tag;
+                                <span class="badge bg-dark browse-tag" title="Add to query" @onclick="() => AddTagToQuery(t)">@t</span>
+                            }
+                        </div>
+                    </div>
+                }
+
+                @if (cur.KnownUrls.Count > 0)
+                {
+                    <div class="small fw-bold text-secondary">Known URLs</div>
+                    <div class="small" style="word-break:break-all;">
+                        @foreach (var url in cur.KnownUrls)
+                        {
+                            <div><a href="@url" target="_blank" rel="noreferrer">@url</a></div>
+                        }
+                    </div>
+                }
+            }
+        </div>
+    </div>
+}
+
+<style>
+    .browse-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+        gap: 0.5rem;
+    }
+
+    .browse-cell {
+        position: relative;
+        aspect-ratio: 1;
+        background: rgba(0, 0, 0, 0.25);
+        border-radius: 0.35rem;
+        overflow: hidden;
+        border: 2px solid transparent;
+    }
+
+    .browse-cell.selected {
+        border-color: var(--bs-success, #198754);
+    }
+
+    .browse-cell > img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        cursor: pointer;
+    }
+
+    .browse-check {
+        position: absolute;
+        top: 0.15rem;
+        left: 0.3rem;
+        cursor: pointer;
+        font-size: 1.05rem;
+        color: #fff;
+        text-shadow: 0 0 4px #000, 0 0 2px #000;
+        user-select: none;
+    }
+
+    .browse-badge {
+        position: absolute;
+        bottom: 0.25rem;
+        right: 0.3rem;
+        background: rgba(0, 0, 0, 0.7);
+        color: #fff;
+        font-size: 0.7rem;
+        padding: 0 0.35rem;
+        border-radius: 0.25rem;
+        max-width: 92%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .browse-badge.stack {
+        background: rgba(13, 110, 253, 0.85);
+    }
+
+    .browse-dot {
+        position: absolute;
+        top: 0.35rem;
+        right: 0.35rem;
+        width: 0.55rem;
+        height: 0.55rem;
+        border-radius: 50%;
+        background: #ffc107;
+        box-shadow: 0 0 3px #000;
+    }
+
+    .browse-viewer {
+        position: fixed;
+        inset: 0;
+        z-index: 1050;
+        background: rgba(8, 10, 12, 0.94);
+        display: flex;
+        outline: none;
+    }
+
+    .viewer-stage {
+        flex: 1 1 auto;
+        display: flex;
+        align-items: center;
+        min-width: 0;
+    }
+
+    .viewer-media {
+        flex: 1 1 auto;
+        height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 0;
+    }
+
+    .viewer-media img,
+    .viewer-media video {
+        max-width: 100%;
+        max-height: 96vh;
+        object-fit: contain;
+    }
+
+    .viewer-nav {
+        flex: 0 0 auto;
+        width: 3rem;
+        height: 100vh;
+        background: transparent;
+        border: none;
+        color: #ddd;
+        font-size: 2.2rem;
+    }
+
+    .viewer-nav:disabled {
+        opacity: 0.2;
+    }
+
+    .viewer-nav:hover:not(:disabled) {
+        background: rgba(255, 255, 255, 0.06);
+    }
+
+    .viewer-side {
+        flex: 0 0 340px;
+        max-width: 90vw;
+        height: 100vh;
+        overflow-y: auto;
+        background: var(--bs-body-bg, #12161a);
+        border-left: 1px solid rgba(255, 255, 255, 0.1);
+        padding: 0.75rem;
+    }
+
+    .viewer-side.collapsed {
+        flex-basis: auto;
+    }
+
+    .browse-tag {
+        cursor: pointer;
+        font-weight: 400;
+    }
+
+    .browse-tag:hover {
+        background: var(--bs-primary, #0d6efd) !important;
+    }
+</style>
+
+@code {
+    private List<KeyValuePair<string, string>> fileServices = new();
+    private List<KeyValuePair<string, string>> tagServices = new();
+    private List<KeyValuePair<string, string>> writableTagServices = new();
+
+    private ElementReference viewerRef;
+    private bool viewerNeedsFocus;
+    private bool showInfo = true;
+    private string shareGalleryName = "";
+    private string? shareResultUrl;
+    private bool isSharing;
+    private string? copiedFlash;
+
+    // (label, Hydrus file_sort_type) — the useful subset of the API's sort enum.
+    private static readonly List<KeyValuePair<string, int>> sortOptions = new()
+    {
+        new("Import time", 2),
+        new("Modified time", 14),
+        new("Archived time", 19),
+        new("File size", 0),
+        new("Width", 5),
+        new("Height", 6),
+        new("Megapixels", 8),
+        new("Ratio", 7),
+        new("Duration", 1),
+        new("Framerate", 15),
+        new("Number of frames", 16),
+        new("Has audio", 13),
+        new("Number of tags", 9),
+        new("Filetype", 3),
+        new("Media views", 10),
+        new("Total viewtime", 11),
+        new("Last viewed", 18),
+        new("Random", 4),
+        new("Hash", 20),
+        new("Colour: lightness", 23),
+        new("Colour: chroma", 24),
+        new("Colour: hue", 27),
+    };
+
+    private static readonly string[] predicateExamples =
+    {
+        "system:inbox",
+        "system:archive",
+        "system:limit=256",
+        "system:filetype = image",
+        "system:filetype = animation",
+        "system:filetype = video",
+        "system:filesize > 10MB",
+        "system:filesize < 500KB",
+        "system:import time < 7 days",
+        "system:modified date < 30 days",
+        "system:width > 1920",
+        "system:height > 1080",
+        "system:num pixels > 1 megapixels",
+        "system:ratio is wider than 16:9",
+        "system:has duration",
+        "system:no duration",
+        "system:has audio",
+        "system:untagged",
+        "system:number of tags > 10",
+        "system:has notes",
+        "system:number of file relationships > 0 duplicates",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Br.Changed += OnChanged;
+
+        // Best effort: the pickers are convenience, the page renders without Hydrus.
+        try
+        {
+            fileServices = await Hatate.App.hydrusApi.GetFileServicesAsync();
+            tagServices = await Hatate.App.hydrusApi.GetSearchTagServicesAsync();
+            writableTagServices = await Hatate.App.hydrusApi.GetTagServicesAsync();
+        }
+        catch { }
+    }
+
+    private async void OnChanged() => await InvokeAsync(StateHasChanged);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (viewerNeedsFocus && Br.ViewerItem != null)
+        {
+            viewerNeedsFocus = false;
+            await viewerRef.FocusAsync();
+        }
+    }
+
+    // Fire-and-forget so the grid fills in progressively; the service raises Changed.
+    private void Search()
+    {
+        shareResultUrl = null;
+        _ = Br.SearchAsync();
+        viewerNeedsFocus = false;
+    }
+
+    private void OpenViewer(BrowseService.BrowseGroup g)
+    {
+        copiedFlash = null;
+        Br.OpenViewer(g);
+        viewerNeedsFocus = true;
+    }
+
+    private void InsertPredicate(ChangeEventArgs e)
+    {
+        string predicate = (string?)e.Value ?? "";
+
+        if (predicate.Length == 0)
+        {
+            return;
+        }
+
+        string query = (Opt.Default.BrowseQuery ?? "").TrimEnd();
+        Opt.Default.BrowseQuery = query.Length == 0 ? predicate : query + ", " + predicate;
+        Opt.Default.Save();
+    }
+
+    private void AddTagToQuery(string tag)
+    {
+        string query = (Opt.Default.BrowseQuery ?? "").TrimEnd();
+        Opt.Default.BrowseQuery = query.Length == 0 ? tag : query + ", " + tag;
+        Opt.Default.Save();
+        Br.CloseViewer();
+    }
+
+    private void ChangeGroupNamespace(ChangeEventArgs e)
+    {
+        Opt.Default.BrowseGroupNamespace = ((string?)e.Value ?? "").Trim();
+        Opt.Default.Save();
+        Br.RebuildGroups();
+    }
+
+    private async Task ShareSelection()
+    {
+        isSharing = true;
+        shareResultUrl = null;
+
+        shareResultUrl = await Br.ShareSelectionAsync(shareGalleryName);
+
+        isSharing = false;
+    }
+
+    private async Task CopyToClipboard(string text)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+            copiedFlash = "Copied: " + text;
+        }
+        catch
+        {
+            copiedFlash = "Copy failed — link: " + text;
+        }
+    }
+
+    private void ViewerKeyDown(KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "ArrowLeft": Br.ViewerMove(-1); break;
+            case "ArrowRight": Br.ViewerMove(1); break;
+            case "Escape": Br.CloseViewer(); break;
+        }
+    }
+
+    private string CellTitle(BrowseService.BrowseGroup g) =>
+        g.IsStack
+            ? $"{g.Key} — {g.Files.Count} files"
+            : $"{g.Cover.Width}×{g.Cover.Height} · {g.Cover.PrettySize} · {g.Cover.Mime}";
+
+    private static string FormatTime(long? unixSeconds) =>
+        unixSeconds is long s
+            ? DateTimeOffset.FromUnixTimeSeconds(s).ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+            : "—";
+
+    private void SaveString(Action<string> setter, ChangeEventArgs e, bool trim = true)
+    {
+        string value = (string?)e.Value ?? "";
+        setter(trim ? value.Trim() : value);
+        Opt.Default.Save();
+    }
+
+    private void SaveInt(Action<int> setter, ChangeEventArgs e, int fallback)
+    {
+        setter(int.TryParse((string?)e.Value, out int v) ? v : fallback);
+        Opt.Default.Save();
+    }
+
+    private void SaveBoolFromSelect(Action<bool> setter, ChangeEventArgs e)
+    {
+        setter((string?)e.Value == "asc");
+        Opt.Default.Save();
+    }
+
+    public void Dispose() => Br.Changed -= OnChanged;
+}

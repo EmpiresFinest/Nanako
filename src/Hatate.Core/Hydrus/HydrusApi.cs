@@ -95,6 +95,40 @@ namespace Hatate
 		}
 
 		/// <summary>
+		/// Full-control file search for the Browse tab: raw tag list (strings, or
+		/// nested JArrays for OR groups; system predicates pass through as text),
+		/// explicit file/tag domains and the Hydrus sort enum. Returns the matching
+		/// file ids in sorted order, or null on failure.
+		/// </summary>
+		public async Task<JArray> SearchFilesSorted(JArray tags, string fileServiceKey, string tagServiceKey, int fileSortType, bool fileSortAsc)
+		{
+			string route = "/get_files/search_files?file_sort_type=" + fileSortType
+				+ "&file_sort_asc=" + this.BoolToString(fileSortAsc);
+
+			if (!string.IsNullOrEmpty(fileServiceKey)) {
+				route += "&file_service_key=" + fileServiceKey;
+			}
+
+			if (!string.IsNullOrEmpty(tagServiceKey)) {
+				route += "&tag_service_key=" + tagServiceKey;
+			}
+
+			route += "&tags=" + System.Uri.EscapeDataString(
+				Newtonsoft.Json.JsonConvert.SerializeObject(tags ?? new JArray())
+			);
+
+			string json = await this.GetRequestAsync(route);
+
+			if (string.IsNullOrEmpty(json)) {
+				return null;
+			}
+
+			dynamic parsed = JObject.Parse(json);
+
+			return parsed.file_ids;
+		}
+
+		/// <summary>
 		/// Get a file's metadata from its ID.
 		/// </summary>
 		public async Task<JArray> GetFilesMetadata(JArray fileIds)
@@ -542,6 +576,57 @@ namespace Hatate
 			} catch {
 				return null;
 			}
+		}
+
+		/// <summary>
+		/// Open a streaming response for a file's full bytes, forwarding an optional
+		/// Range header (Hydrus supports range requests, so video seeking works). The
+		/// caller owns the returned response and must dispose it. Null on failure.
+		/// </summary>
+		public async Task<HttpResponseMessage> GetFileResponseAsync(string fileId, string rangeHeader = null)
+		{
+			if (string.IsNullOrEmpty(fileId)) {
+				return null;
+			}
+
+			try {
+				HttpRequestMessage request = this.CreateRequest(HttpMethod.Get, "/get_files/file?file_id=" + fileId);
+
+				if (!string.IsNullOrEmpty(rangeHeader)) {
+					request.Headers.TryAddWithoutValidation("Range", rangeHeader);
+				}
+
+				HttpResponseMessage response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+
+				if (!response.IsSuccessStatusCode) {
+					response.Dispose();
+					return null;
+				}
+
+				return response;
+			} catch {
+				return null;
+			}
+		}
+
+		/// <summary>Move a file out of the inbox (archive it).</summary>
+		public async Task<bool> ArchiveFileAsync(string fileHash)
+		{
+			if (string.IsNullOrEmpty(fileHash)) {
+				return false;
+			}
+
+			return await this.PostRequestAsync("/add_files/archive_files", @"{""hash"": """ + fileHash + @"""}") != null;
+		}
+
+		/// <summary>Move a file back into the inbox (unarchive it).</summary>
+		public async Task<bool> UnarchiveFileAsync(string fileHash)
+		{
+			if (string.IsNullOrEmpty(fileHash)) {
+				return false;
+			}
+
+			return await this.PostRequestAsync("/add_files/unarchive_files", @"{""hash"": """ + fileHash + @"""}") != null;
 		}
 
 		/// <summary>
@@ -1045,6 +1130,77 @@ namespace Hatate
 				}
 
 				foreach (JObject service in arr) {
+					string name = (string)service.GetValue("name");
+					string key = (string)service.GetValue("service_key");
+
+					if (!string.IsNullOrEmpty(key)) {
+						services.Add(new System.Collections.Generic.KeyValuePair<string, string>(name, key));
+					}
+				}
+			}
+
+			return services;
+		}
+
+		/// <summary>
+		/// List the file domains a search can target, as (name, key) pairs: local file
+		/// domains first (e.g. "my files"), then the virtual umbrellas ("combined local
+		/// media" etc.), trash, and file repositories. For the Browse tab's file
+		/// service picker. Empty on failure.
+		/// </summary>
+		public async Task<System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>>> GetFileServicesAsync()
+		{
+			var services = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>>();
+			JObject all = await this.GetServices();
+
+			if (all == null) {
+				return services;
+			}
+
+			// Category order defines picker order.
+			string[] categories = { "local_files", "all_local_media", "all_local_files", "trash", "file_repositories" };
+
+			foreach (string cat in categories) {
+				if (!(all[cat] is JArray arr)) {
+					continue;
+				}
+
+				foreach (JObject service in arr.OfType<JObject>()) {
+					string name = (string)service.GetValue("name");
+					string key = (string)service.GetValue("service_key");
+
+					if (!string.IsNullOrEmpty(key)) {
+						services.Add(new System.Collections.Generic.KeyValuePair<string, string>(name, key));
+					}
+				}
+			}
+
+			return services;
+		}
+
+		/// <summary>
+		/// List every tag domain a search can run on, as (name, key) pairs: "all known
+		/// tags" first (the client's default search domain), then local tag services and
+		/// tag repositories. Broader than <see cref="GetTagServicesAsync"/>, which only
+		/// lists WRITABLE services. Empty on failure.
+		/// </summary>
+		public async Task<System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>>> GetSearchTagServicesAsync()
+		{
+			var services = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>>();
+			JObject all = await this.GetServices();
+
+			if (all == null) {
+				return services;
+			}
+
+			string[] categories = { "all_known_tags", "local_tags", "tag_repositories" };
+
+			foreach (string cat in categories) {
+				if (!(all[cat] is JArray arr)) {
+					continue;
+				}
+
+				foreach (JObject service in arr.OfType<JObject>()) {
 					string name = (string)service.GetValue("name");
 					string key = (string)service.GetValue("service_key");
 

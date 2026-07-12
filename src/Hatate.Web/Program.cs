@@ -62,6 +62,9 @@ builder.Services.AddSingleton<ModelManagerService>();
 // Standalone AI Vision tab (LLM endpoint client + page state).
 builder.Services.AddSingleton<VisionService>();
 
+// Standalone Browse tab (Hydrus image browser state).
+builder.Services.AddSingleton<BrowseService>();
+
 // Background inbox monitor (singleton + hosted service so the UI can read/drive it).
 builder.Services.AddSingleton<MonitorService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MonitorService>());
@@ -143,6 +146,55 @@ app.MapGet("/img/vision/{fileId:long}", async (long fileId) =>
     bool isPng = bytes.Length > 3 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
 
     return Microsoft.AspNetCore.Http.Results.File(bytes, isPng ? "image/png" : "image/jpeg");
+});
+
+// Serve a file's Hydrus thumbnail by file id for the Browse tab's grid.
+app.MapGet("/img/browse/{fileId:long}", async (long fileId) =>
+{
+    byte[]? bytes = await HApp.hydrusApi.GetThumbnailBytesAsync(fileId.ToString());
+
+    if (bytes is null || bytes.Length == 0)
+    {
+        return Microsoft.AspNetCore.Http.Results.NotFound();
+    }
+
+    // Hydrus thumbnails are PNG or JPEG regardless of the source file type.
+    bool isPng = bytes.Length > 3 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
+
+    return Microsoft.AspNetCore.Http.Results.File(bytes, isPng ? "image/png" : "image/jpeg");
+});
+
+// Stream a file's FULL bytes for the Browse tab's viewer, proxying straight from
+// Hydrus with Range passthrough (no buffering) so large videos play and seek.
+app.MapGet("/file/browse/{fileId:long}", async (long fileId, HttpContext ctx) =>
+{
+    HttpResponseMessage? upstream = await HApp.hydrusApi.GetFileResponseAsync(
+        fileId.ToString(), ctx.Request.Headers.Range.ToString());
+
+    if (upstream is null)
+    {
+        return Microsoft.AspNetCore.Http.Results.NotFound();
+    }
+
+    ctx.Response.RegisterForDispose(upstream);
+    ctx.Response.StatusCode = (int)upstream.StatusCode;
+    ctx.Response.ContentType = upstream.Content.Headers.ContentType?.ToString() ?? "application/octet-stream";
+
+    if (upstream.Content.Headers.ContentLength is long len)
+    {
+        ctx.Response.ContentLength = len;
+    }
+
+    if (upstream.Content.Headers.ContentRange is not null)
+    {
+        ctx.Response.Headers.ContentRange = upstream.Content.Headers.ContentRange.ToString();
+    }
+
+    ctx.Response.Headers.AcceptRanges = "bytes";
+
+    await upstream.Content.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);
+
+    return Microsoft.AspNetCore.Http.Results.Empty;
 });
 
 app.MapRazorComponents<Hatate.Web.Components.App>()

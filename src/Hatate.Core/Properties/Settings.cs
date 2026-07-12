@@ -318,6 +318,33 @@ namespace Hatate.Properties
 
 		#endregion
 
+		#region Browse (standalone image browser tab)
+
+		// Last search state (restored on revisit).
+		public string BrowseQuery { get; set; } = "";
+		public string BrowseFileServiceKey { get; set; } = "";
+		public string BrowseTagServiceKey { get; set; } = "";
+		public int BrowseSortType { get; set; } = 2;       // Hydrus enum: 2 = import time
+		public bool BrowseSortAsc { get; set; } = false;   // newest first
+		public int BrowseMaxResults { get; set; } = 2000;  // ids kept from a search
+		public int BrowsePageSize { get; set; } = 100;     // thumbnails per grid page
+
+		// Group results whose tags share a value in this namespace (e.g. "pages" or
+		// "title") into a single stack; within a stack files order by their numeric
+		// "page:" tag. Empty = no grouping.
+		public string BrowseGroupNamespace { get; set; } = "";
+
+		// hyshare integration (https://github.com/floogulinc/hyshare): base URL of the
+		// user's hyshare instance (e.g. "https://share.example.com"), the share-tag
+		// prefix its galleries are built from, and the tag service those share tags
+		// are written to (empty = the tag service hyshare reads, usually "my tags" —
+		// must be picked on the page).
+		public string BrowseHyshareBaseUrl { get; set; } = "";
+		public string BrowseHysharePrefix { get; set; } = "hyshare:";
+		public string BrowseHyshareTagServiceKey { get; set; } = "";
+
+		#endregion
+
 		#region Better-image rules
 
 		public byte BetterImageRules_PreferedFileFormat { get; set; } = 1;

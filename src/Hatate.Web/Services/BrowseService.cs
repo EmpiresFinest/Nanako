@@ -1,0 +1,695 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Hatate;
+using Newtonsoft.Json.Linq;
+using Options = Hatate.Properties.Settings;
+
+namespace Hatate.Web.Services
+{
+	/// <summary>
+	/// The standalone "Browse" tab: a Hydrus image browser in the spirit of
+	/// hydrus-web — full tag/system-predicate search with explicit file/tag domains
+	/// and the Hydrus sort enum, a paged thumbnail grid, namespace grouping (e.g.
+	/// stack a comic's files by their "pages:" tag), a lightbox viewer, and hyshare
+	/// share links. Deliberately DECOUPLED from the search/monitor workflow; the
+	/// only Hydrus writes are explicit user actions (archive/unarchive, share tag).
+	///
+	/// Singleton so results survive navigating between tabs (same pattern as
+	/// SearchSession / MonitorService / VisionService).
+	/// </summary>
+	public sealed class BrowseService
+	{
+		private const int METADATA_CHUNK = 256;
+
+		/// <summary>One Hydrus file loaded into the browser.</summary>
+		public sealed class BrowseItem
+		{
+			public string FileId { get; set; }
+			public string Hash { get; set; }
+			public string Mime { get; set; } = "";
+			public int Width { get; set; }
+			public int Height { get; set; }
+			public long SizeBytes { get; set; }
+			public double? DurationMs { get; set; }
+			public bool HasAudio { get; set; }
+			public bool IsInbox { get; set; }
+			public bool IsTrashed { get; set; }
+			public long? TimeModified { get; set; }
+			public long? TimeImported { get; set; }
+			public List<string> KnownUrls { get; } = new List<string>();
+
+			/// <summary>Current display tags per real service, in service order.</summary>
+			public List<KeyValuePair<string, List<string>>> TagsByService { get; } = new List<KeyValuePair<string, List<string>>>();
+
+			/// <summary>Union of current display tags across services, for grouping lookups.</summary>
+			public List<string> AllTags { get; } = new List<string>();
+
+			public bool IsVideo => HydrusMetadata.IsVideoMime(this.Mime);
+
+			/// <summary>Value of the first tag in the given namespace ("pages:3" → "3"), or null.</summary>
+			public string GetNamespaceValue(string ns)
+			{
+				string prefix = ns + ":";
+
+				foreach (string tag in this.AllTags) {
+					if (tag.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && tag.Length > prefix.Length) {
+						return tag.Substring(prefix.Length);
+					}
+				}
+
+				return null;
+			}
+
+			/// <summary>Numeric "page:" (or "pages:") tag value for in-group ordering.</summary>
+			public double? PageNumber
+			{
+				get
+				{
+					string value = this.GetNamespaceValue("page") ?? this.GetNamespaceValue("pages");
+
+					return double.TryParse(value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double n)
+						? n : (double?)null;
+				}
+			}
+
+			public string PrettySize
+			{
+				get
+				{
+					double s = this.SizeBytes;
+
+					if (s >= 1024 * 1024 * 1024) return (s / (1024.0 * 1024 * 1024)).ToString("0.##") + " GB";
+					if (s >= 1024 * 1024) return (s / (1024.0 * 1024)).ToString("0.#") + " MB";
+					if (s >= 1024) return (s / 1024.0).ToString("0.#") + " KB";
+					return s + " B";
+				}
+			}
+
+			public string PrettyDuration
+			{
+				get
+				{
+					if (this.DurationMs is not double ms || ms <= 0) {
+						return null;
+					}
+
+					TimeSpan t = TimeSpan.FromMilliseconds(ms);
+
+					return t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");
+				}
+			}
+		}
+
+		/// <summary>
+		/// A grid cell: either a single file or a stack of files sharing the same
+		/// group-namespace value.
+		/// </summary>
+		public sealed class BrowseGroup
+		{
+			public string Key { get; set; }
+			public List<BrowseItem> Files { get; } = new List<BrowseItem>();
+
+			public BrowseItem Cover => this.Files[0];
+			public bool IsStack => this.Files.Count > 1;
+		}
+
+		private readonly List<BrowseItem> items = new List<BrowseItem>();
+		private List<BrowseGroup> groups = new List<BrowseGroup>();
+		private Dictionary<string, string> serviceNames = new Dictionary<string, string>();
+		private CancellationTokenSource searchCts;
+
+		public IReadOnlyList<BrowseItem> Items => this.items;
+		public IReadOnlyList<BrowseGroup> Groups => this.groups;
+
+		public bool IsSearching { get; private set; }
+		public int TotalMatches { get; private set; }
+		public bool Truncated { get; private set; }
+		public int LoadedCount { get; private set; }
+		public string LastError { get; private set; }
+
+		// Selection is by file id, so it survives regrouping.
+		public HashSet<string> Selected { get; } = new HashSet<string>();
+
+		// Grid paging over GROUPS (a stack takes one cell).
+		public int CurrentPage { get; private set; } = 1;
+
+		// Lightbox state: the sequence being viewed and the position within it.
+		public List<BrowseItem> ViewerList { get; private set; }
+		public int ViewerIndex { get; private set; }
+		public BrowseItem ViewerItem =>
+			this.ViewerList != null && this.ViewerIndex >= 0 && this.ViewerIndex < this.ViewerList.Count
+				? this.ViewerList[this.ViewerIndex] : null;
+
+		/// <summary>Raised whenever state changes so the page can re-render.</summary>
+		public event Action Changed;
+
+		private void Notify() => this.Changed?.Invoke();
+
+		/*
+		============================================
+		Searching
+		============================================
+		*/
+
+		/// <summary>
+		/// Run the search currently configured in the Browse* settings: get sorted
+		/// file ids, then load metadata progressively in chunks so the grid fills in
+		/// as it arrives.
+		/// </summary>
+		public async Task SearchAsync()
+		{
+			if (this.IsSearching) {
+				return;
+			}
+
+			this.IsSearching = true;
+			this.LastError = null;
+			this.TotalMatches = 0;
+			this.Truncated = false;
+			this.LoadedCount = 0;
+			this.items.Clear();
+			this.groups.Clear();
+			this.Selected.Clear();
+			this.CurrentPage = 1;
+			this.CloseViewer();
+			this.searchCts = new CancellationTokenSource();
+			CancellationToken ct = this.searchCts.Token;
+			this.Notify();
+
+			try {
+				JArray tags = ParseQuery(Options.Default.BrowseQuery);
+
+				JArray ids = await App.hydrusApi.SearchFilesSorted(
+					tags,
+					Options.Default.BrowseFileServiceKey,
+					Options.Default.BrowseTagServiceKey,
+					Options.Default.BrowseSortType,
+					Options.Default.BrowseSortAsc
+				);
+
+				if (ids == null) {
+					this.LastError = App.hydrusApi.LastErrorMessage ?? "Hydrus search failed. Check the query — an unparseable system predicate returns HTTP 400.";
+					return;
+				}
+
+				this.TotalMatches = ids.Count;
+
+				int max = Math.Max(1, Options.Default.BrowseMaxResults);
+
+				if (ids.Count > max) {
+					ids = new JArray(ids.Take(max));
+					this.Truncated = true;
+				}
+
+				if (ids.Count == 0) {
+					return;
+				}
+
+				await this.LoadServiceNamesAsync();
+
+				// Load metadata in visible-progress chunks, preserving id (= sort) order.
+				for (int offset = 0; offset < ids.Count; offset += METADATA_CHUNK) {
+					if (ct.IsCancellationRequested) {
+						this.Truncated = true;
+						break;
+					}
+
+					JArray chunk = new JArray(ids.Skip(offset).Take(METADATA_CHUNK));
+					JArray metas = await App.hydrusApi.GetFilesMetadata(chunk);
+
+					if (metas == null) {
+						this.LastError = App.hydrusApi.LastErrorMessage ?? "Hydrus metadata lookup failed.";
+						break;
+					}
+
+					foreach (JToken token in metas) {
+						if (token is JObject o) {
+							this.items.Add(this.ParseItem(o));
+						}
+					}
+
+					this.LoadedCount = this.items.Count;
+					this.RebuildGroups();
+					this.Notify();
+				}
+			} finally {
+				this.IsSearching = false;
+				this.searchCts.Dispose();
+				this.searchCts = null;
+				this.RebuildGroups();
+				this.Notify();
+			}
+		}
+
+		public void CancelSearch()
+		{
+			try {
+				this.searchCts?.Cancel();
+			} catch (ObjectDisposedException) {
+				// Search finished between the check and the cancel — nothing to stop.
+			}
+		}
+
+		/// <summary>
+		/// Turn the query text into the API's tag list. Tokens split on commas and
+		/// newlines; a token containing " OR " becomes a nested OR group. System
+		/// predicates, wildcards and -negations pass through as plain text.
+		/// </summary>
+		public static JArray ParseQuery(string text)
+		{
+			var tags = new JArray();
+
+			foreach (string raw in (text ?? "").Split(new[] { ',', '\n' }, StringSplitOptions.RemoveEmptyEntries)) {
+				string token = raw.Trim();
+
+				if (token.Length == 0) {
+					continue;
+				}
+
+				string[] orParts = token.Split(new[] { " OR " }, StringSplitOptions.RemoveEmptyEntries)
+					.Select(p => p.Trim())
+					.Where(p => p.Length > 0)
+					.ToArray();
+
+				if (orParts.Length > 1) {
+					tags.Add(new JArray(orParts));
+				} else {
+					tags.Add(token);
+				}
+			}
+
+			return tags;
+		}
+
+		/*
+		============================================
+		Grouping and paging
+		============================================
+		*/
+
+		/// <summary>
+		/// Rebuild the grid cells: with a group namespace configured, files sharing a
+		/// value in it stack together (ordered inside by their numeric page: tag);
+		/// everything else is a single-file cell. Group order follows the sort order
+		/// of each group's first file.
+		/// </summary>
+		public void RebuildGroups()
+		{
+			var result = new List<BrowseGroup>();
+			string ns = (Options.Default.BrowseGroupNamespace ?? "").Trim().TrimEnd(':');
+
+			if (ns.Length == 0) {
+				foreach (BrowseItem item in this.items) {
+					var single = new BrowseGroup();
+					single.Files.Add(item);
+					result.Add(single);
+				}
+			} else {
+				var byKey = new Dictionary<string, BrowseGroup>(StringComparer.OrdinalIgnoreCase);
+
+				foreach (BrowseItem item in this.items) {
+					string key = item.GetNamespaceValue(ns);
+
+					if (key == null) {
+						var single = new BrowseGroup();
+						single.Files.Add(item);
+						result.Add(single);
+						continue;
+					}
+
+					if (!byKey.TryGetValue(key, out BrowseGroup group)) {
+						group = new BrowseGroup { Key = key };
+						byKey.Add(key, group);
+						result.Add(group);
+					}
+
+					group.Files.Add(item);
+				}
+
+				foreach (BrowseGroup group in result) {
+					if (group.IsStack) {
+						// Stable sort: page-numbered files in order, unnumbered ones keep
+						// their server sort position at the end.
+						var sorted = group.Files
+							.Select((f, i) => (file: f, index: i))
+							.OrderBy(x => x.file.PageNumber ?? double.MaxValue)
+							.ThenBy(x => x.index)
+							.Select(x => x.file)
+							.ToList();
+
+						group.Files.Clear();
+						group.Files.AddRange(sorted);
+					}
+				}
+			}
+
+			this.groups = result;
+
+			int pageCount = this.PageCount;
+
+			if (this.CurrentPage > pageCount) {
+				this.CurrentPage = Math.Max(1, pageCount);
+			}
+		}
+
+		public int PageSize => Math.Max(10, Options.Default.BrowsePageSize);
+
+		public int PageCount => Math.Max(1, (this.groups.Count + this.PageSize - 1) / this.PageSize);
+
+		public IEnumerable<BrowseGroup> PageGroups =>
+			this.groups.Skip((this.CurrentPage - 1) * this.PageSize).Take(this.PageSize);
+
+		public void GoToPage(int page)
+		{
+			this.CurrentPage = Math.Min(Math.Max(1, page), this.PageCount);
+			this.Notify();
+		}
+
+		/*
+		============================================
+		Selection
+		============================================
+		*/
+
+		public void ToggleSelected(BrowseItem item)
+		{
+			if (!this.Selected.Remove(item.FileId)) {
+				this.Selected.Add(item.FileId);
+			}
+
+			this.Notify();
+		}
+
+		/// <summary>Select every file on the current grid page (stacks select all their files).</summary>
+		public void SelectPage()
+		{
+			foreach (BrowseGroup group in this.PageGroups) {
+				foreach (BrowseItem item in group.Files) {
+					this.Selected.Add(item.FileId);
+				}
+			}
+
+			this.Notify();
+		}
+
+		public void ClearSelection()
+		{
+			this.Selected.Clear();
+			this.Notify();
+		}
+
+		public bool IsGroupSelected(BrowseGroup group) => group.Files.All(f => this.Selected.Contains(f.FileId));
+
+		public void ToggleGroupSelected(BrowseGroup group)
+		{
+			if (this.IsGroupSelected(group)) {
+				foreach (BrowseItem item in group.Files) {
+					this.Selected.Remove(item.FileId);
+				}
+			} else {
+				foreach (BrowseItem item in group.Files) {
+					this.Selected.Add(item.FileId);
+				}
+			}
+
+			this.Notify();
+		}
+
+		/*
+		============================================
+		Viewer
+		============================================
+		*/
+
+		/// <summary>
+		/// Open the lightbox. From a stack, navigation walks the stack; from a single
+		/// file it walks the whole (flattened) result set.
+		/// </summary>
+		public void OpenViewer(BrowseGroup group, BrowseItem start = null)
+		{
+			if (group.IsStack) {
+				this.ViewerList = group.Files.ToList();
+			} else {
+				this.ViewerList = this.groups.SelectMany(g => g.Files).ToList();
+			}
+
+			BrowseItem target = start ?? group.Cover;
+			this.ViewerIndex = Math.Max(0, this.ViewerList.FindIndex(f => f.FileId == target.FileId));
+			this.Notify();
+		}
+
+		public void CloseViewer()
+		{
+			this.ViewerList = null;
+			this.ViewerIndex = 0;
+			this.Notify();
+		}
+
+		public void ViewerMove(int delta)
+		{
+			if (this.ViewerList == null || this.ViewerList.Count == 0) {
+				return;
+			}
+
+			this.ViewerIndex = Math.Min(Math.Max(0, this.ViewerIndex + delta), this.ViewerList.Count - 1);
+			this.Notify();
+		}
+
+		/*
+		============================================
+		File actions
+		============================================
+		*/
+
+		public async Task<bool> ArchiveAsync(BrowseItem item)
+		{
+			bool ok = await App.hydrusApi.ArchiveFileAsync(item.Hash);
+
+			if (ok) {
+				item.IsInbox = false;
+			} else {
+				this.LastError = App.hydrusApi.LastErrorMessage ?? "Archive failed — the API key may lack the 'import and edit files' permission.";
+			}
+
+			this.Notify();
+			return ok;
+		}
+
+		public async Task<bool> UnarchiveAsync(BrowseItem item)
+		{
+			bool ok = await App.hydrusApi.UnarchiveFileAsync(item.Hash);
+
+			if (ok) {
+				item.IsInbox = true;
+			} else {
+				this.LastError = App.hydrusApi.LastErrorMessage ?? "Unarchive failed — the API key may lack the 'import and edit files' permission.";
+			}
+
+			this.Notify();
+			return ok;
+		}
+
+		/*
+		============================================
+		hyshare
+		============================================
+		*/
+
+		public static string HyshareBase()
+		{
+			string url = (Options.Default.BrowseHyshareBaseUrl ?? "").Trim().TrimEnd('/');
+
+			return url.Length > 0 ? url : null;
+		}
+
+		/// <summary>hyshare single-file link for a file, or null when unconfigured.</summary>
+		public static string HyshareViewUrl(BrowseItem item)
+		{
+			string baseUrl = HyshareBase();
+
+			return baseUrl != null && !string.IsNullOrEmpty(item?.Hash) ? baseUrl + "/view/" + item.Hash : null;
+		}
+
+		public static string HyshareGalleryUrl(string galleryName)
+		{
+			string baseUrl = HyshareBase();
+
+			return baseUrl != null ? baseUrl + "/gallery/" + Uri.EscapeDataString(galleryName) : null;
+		}
+
+		/// <summary>
+		/// Share the current selection through hyshare: tag every selected file with
+		/// "{prefix}{galleryName}" on the configured share tag service, making them
+		/// available at {base}/gallery/{galleryName}. Returns the gallery URL, or
+		/// null with LastError set.
+		/// </summary>
+		public async Task<string> ShareSelectionAsync(string galleryName)
+		{
+			galleryName = (galleryName ?? "").Trim();
+
+			if (galleryName.Length == 0) {
+				this.LastError = "Enter a gallery name to share to.";
+				this.Notify();
+				return null;
+			}
+
+			string serviceKey = (Options.Default.BrowseHyshareTagServiceKey ?? "").Trim();
+
+			if (serviceKey.Length == 0) {
+				this.LastError = "Pick the tag service hyshare reads its share tags from (usually \"my tags\").";
+				this.Notify();
+				return null;
+			}
+
+			var selectedItems = this.items.Where(i => this.Selected.Contains(i.FileId)).ToList();
+
+			if (selectedItems.Count == 0) {
+				this.LastError = "Nothing selected.";
+				this.Notify();
+				return null;
+			}
+
+			string prefix = (Options.Default.BrowseHysharePrefix ?? "hyshare:").Trim();
+			string shareTag = prefix + galleryName;
+			int failures = 0;
+
+			foreach (BrowseItem item in selectedItems) {
+				if (!await App.hydrusApi.AddTagsForFileToService(item.Hash, new[] { shareTag }, serviceKey)) {
+					failures++;
+				}
+			}
+
+			if (failures > 0) {
+				this.LastError = failures + "/" + selectedItems.Count + " file(s) could not be tagged with \"" + shareTag + "\".";
+				this.Notify();
+				return null;
+			}
+
+			this.LastError = null;
+			this.Notify();
+
+			return HyshareGalleryUrl(galleryName) ?? "(set the hyshare base URL to get a link)";
+		}
+
+		/*
+		============================================
+		Private
+		============================================
+		*/
+
+		/// <summary>Cache service-key → name for labelling per-service tag lists.</summary>
+		private async Task<Dictionary<string, string>> LoadServiceNamesAsync()
+		{
+			var names = new Dictionary<string, string>();
+			JObject all = await App.hydrusApi.GetServices();
+
+			if (all != null) {
+				foreach (var category in all) {
+					if (!(category.Value is JArray arr)) {
+						continue;
+					}
+
+					foreach (JObject service in arr.OfType<JObject>()) {
+						string key = (string)service.GetValue("service_key");
+						string name = (string)service.GetValue("name");
+
+						if (!string.IsNullOrEmpty(key) && !names.ContainsKey(key)) {
+							names[key] = name ?? key;
+						}
+					}
+				}
+			}
+
+			this.serviceNames = names;
+			return names;
+		}
+
+		private BrowseItem ParseItem(JObject o)
+		{
+			var item = new BrowseItem {
+				FileId = (o["file_id"] ?? "").ToString(),
+				Hash = (string)o["hash"] ?? "",
+				Mime = (string)o["mime"] ?? "",
+			};
+
+			item.Width = (int?)o["width"] ?? 0;
+			item.Height = (int?)o["height"] ?? 0;
+			item.SizeBytes = (long?)o["size"] ?? 0;
+			item.DurationMs = o["duration"]?.Type == JTokenType.Null ? null : (double?)o["duration"];
+			item.HasAudio = (bool?)o["has_audio"] ?? false;
+			item.IsInbox = (bool?)o["is_inbox"] ?? false;
+			item.IsTrashed = (bool?)o["is_trashed"] ?? false;
+
+			if (o["time_modified"] != null && o["time_modified"].Type != JTokenType.Null) {
+				item.TimeModified = (long)Math.Floor((double)o["time_modified"]);
+			}
+
+			// Import time: earliest "current" time across the file's file services.
+			if (o.SelectToken("file_services.current") is JObject current) {
+				double? earliest = null;
+
+				foreach (JProperty svc in current.Properties()) {
+					if (svc.Value is JObject sv && sv["time_imported"] != null && sv["time_imported"].Type != JTokenType.Null) {
+						double t = (double)sv["time_imported"];
+
+						if (earliest == null || t < earliest) {
+							earliest = t;
+						}
+					}
+				}
+
+				if (earliest != null) {
+					item.TimeImported = (long)Math.Floor(earliest.Value);
+				}
+			}
+
+			if (o["known_urls"] is JArray urls) {
+				foreach (JToken url in urls) {
+					string u = (string)url;
+
+					if (!string.IsNullOrEmpty(u)) {
+						item.KnownUrls.Add(u);
+					}
+				}
+			}
+
+			// Current display tags per service. The virtual "all known tags" domain
+			// (service key = hex of that string) is the union — use it for AllTags and
+			// skip it in the per-service view.
+			const string ALL_KNOWN_TAGS_KEY = "616c6c206b6e6f776e2074616773";
+			var allTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+			if (o["tags"] is JObject tagsObj) {
+				foreach (JProperty svc in tagsObj.Properties()) {
+					var currentTags = new List<string>();
+
+					if (svc.Value is JObject svcObj && svcObj.SelectToken("display_tags.0") is JArray display) {
+						foreach (JToken tag in display) {
+							string t = (string)tag;
+
+							if (!string.IsNullOrEmpty(t)) {
+								currentTags.Add(t);
+								allTags.Add(t);
+							}
+						}
+					}
+
+					if (svc.Name == ALL_KNOWN_TAGS_KEY || currentTags.Count == 0) {
+						continue;
+					}
+
+					string serviceName = this.serviceNames.TryGetValue(svc.Name, out string n) ? n : svc.Name;
+					currentTags.Sort(StringComparer.OrdinalIgnoreCase);
+					item.TagsByService.Add(new KeyValuePair<string, List<string>>(serviceName, currentTags));
+				}
+			}
+
+			item.AllTags.AddRange(allTags);
+
+			return item;
+		}
+	}
+}
