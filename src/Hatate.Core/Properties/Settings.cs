@@ -277,6 +277,10 @@ namespace Hatate.Properties
 		// tag service (AiTagServiceKey / a service named "ai_tags").
 		public string VisionTagServiceKey { get; set; } = "";
 
+		// Tag(s) removed from a file (from every local service holding them) after its
+		// Vision tags are sent — e.g. a "reaction:unsorted" queue-trigger tag. Empty = off.
+		public string VisionRemoveTagAfterSend { get; set; } = "";
+
 		// Last file query used on the Vision tab (restored on revisit).
 		public string VisionQueryTags { get; set; } = "";
 		public int VisionQueryLimit { get; set; } = 20;

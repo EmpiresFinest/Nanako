@@ -62,6 +62,7 @@ namespace Hatate.Web.Services
 		public IReadOnlyList<VisionItem> Items => this.items;
 		public bool IsLoadingFiles { get; private set; }
 		public bool IsBatchRunning { get; private set; }
+		public bool IsSendingAll { get; private set; }
 		public string LastError { get; private set; }
 
 		/// <summary>Raised whenever state changes so the page can re-render.</summary>
@@ -132,6 +133,10 @@ namespace Hatate.Web.Services
 								}
 							}
 						}
+
+						// Servers return these in arbitrary order (OpenRouter's list is
+						// huge); sorting by id also groups them by provider prefix.
+						models.Sort(StringComparer.OrdinalIgnoreCase);
 
 						this.LastError = null;
 						return models;
@@ -218,7 +223,7 @@ namespace Hatate.Web.Services
 
 		public void ClearFiles()
 		{
-			if (this.IsBatchRunning) {
+			if (this.IsBatchRunning || this.IsSendingAll) {
 				return;
 			}
 
@@ -342,14 +347,6 @@ namespace Hatate.Web.Services
 		/// </summary>
 		public async Task<bool> SendTagsAsync(VisionItem item, AiTaggingService aiTagging)
 		{
-			var tags = SplitTags(item?.TagsText);
-
-			if (item == null || tags.Count == 0 || string.IsNullOrEmpty(item.Hash)) {
-				this.LastError = "No tags to send.";
-				this.Notify();
-				return false;
-			}
-
 			string serviceKey = await this.ResolveTagServiceKeyAsync(aiTagging);
 
 			if (string.IsNullOrEmpty(serviceKey)) {
@@ -358,17 +355,91 @@ namespace Hatate.Web.Services
 				return false;
 			}
 
-			bool ok = await App.hydrusApi.AddTagsForFileToService(item.Hash, tags, serviceKey);
+			this.LastError = await this.SendTagsCoreAsync(item, serviceKey);
+			this.Notify();
+			return item != null && item.TagsSent;
+		}
 
-			if (ok) {
-				item.TagsSent = true;
-				this.LastError = null;
-			} else {
-				this.LastError = App.hydrusApi.LastErrorMessage ?? "Hydrus rejected the tags.";
+		/// <summary>
+		/// "Send tags" for every file with unsent suggestions, sequentially.
+		/// LastError summarizes any per-file problems afterwards.
+		/// </summary>
+		public async Task SendAllTagsAsync(AiTaggingService aiTagging)
+		{
+			if (this.IsSendingAll) {
+				return;
 			}
 
+			var pending = this.items
+				.Where(i => !i.TagsSent && SplitTags(i.TagsText).Count > 0)
+				.ToList();
+
+			if (pending.Count == 0) {
+				this.LastError = "No unsent tags to send.";
+				this.Notify();
+				return;
+			}
+
+			string serviceKey = await this.ResolveTagServiceKeyAsync(aiTagging);
+
+			if (string.IsNullOrEmpty(serviceKey)) {
+				this.LastError = "No tag service configured for Vision tags (pick one on this page, or set up the AI tag service).";
+				this.Notify();
+				return;
+			}
+
+			this.IsSendingAll = true;
+			this.LastError = null;
 			this.Notify();
-			return ok;
+
+			var problems = new List<string>();
+
+			try {
+				foreach (VisionItem item in pending) {
+					string problem = await this.SendTagsCoreAsync(item, serviceKey);
+
+					if (problem != null) {
+						problems.Add("File " + item.FileId + ": " + problem);
+					}
+
+					this.Notify();
+				}
+			} finally {
+				this.IsSendingAll = false;
+				this.LastError = problems.Count > 0
+					? (pending.Count - problems.Count) + "/" + pending.Count + " file(s) sent cleanly.\n" + string.Join("\n", problems)
+					: null;
+				this.Notify();
+			}
+		}
+
+		/// <summary>
+		/// Send one item's tags to the given service, then remove the configured
+		/// queue-trigger tag(s) (VisionRemoveTagAfterSend, e.g. "reaction:unsorted")
+		/// from the file. Returns null when everything succeeded, else a readable
+		/// problem description; item.TagsSent tells whether the add itself worked.
+		/// </summary>
+		private async Task<string> SendTagsCoreAsync(VisionItem item, string serviceKey)
+		{
+			var tags = SplitTags(item?.TagsText);
+
+			if (item == null || tags.Count == 0 || string.IsNullOrEmpty(item.Hash)) {
+				return "No tags to send.";
+			}
+
+			if (!await App.hydrusApi.AddTagsForFileToService(item.Hash, tags, serviceKey)) {
+				return App.hydrusApi.LastErrorMessage ?? "Hydrus rejected the tags.";
+			}
+
+			item.TagsSent = true;
+
+			foreach (string trigger in SplitTags(Options.Default.VisionRemoveTagAfterSend)) {
+				if (!await App.hydrusApi.RemoveTagFromLocalServices(item.Hash, trigger)) {
+					return "tags sent, but \"" + trigger + "\" could not be removed.";
+				}
+			}
+
+			return null;
 		}
 
 		public static List<string> SplitTags(string tagsText)

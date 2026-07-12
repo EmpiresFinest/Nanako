@@ -78,7 +78,7 @@
                 <input id="vis-edge" type="number" min="256" max="4096" step="128" class="form-control form-control-sm"
                        value="@Opt.Default.VisionMaxImageEdge" @onchange="@(e => SaveInt(v => Opt.Default.VisionMaxImageEdge = v, e, 1024))" />
             </div>
-            <div class="col-md-6">
+            <div class="col-md-3">
                 <label class="form-label small fw-bold" for="vis-tagservice">Tag service for "Send tags"</label>
                 @if (tagServices.Count > 0)
                 {
@@ -95,6 +95,12 @@
                 {
                     <div class="form-text mt-0">Falls back to the AI tag service (<code>ai_tags</code>). Hydrus wasn't reachable to list services.</div>
                 }
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-bold" for="vis-removetag">Remove tag after send</label>
+                <input id="vis-removetag" class="form-control form-control-sm font-monospace" placeholder="e.g. reaction:unsorted"
+                       value="@Opt.Default.VisionRemoveTagAfterSend" @onchange="@(e => SaveString(v => Opt.Default.VisionRemoveTagAfterSend = v, e))" />
+                <div class="form-text">Queue-trigger tag deleted from a file once its tags are sent. Empty = off.</div>
             </div>
         </div>
     </div>
@@ -162,8 +168,15 @@
                 }
                 else if (Vis.Items.Count > 0)
                 {
-                    <button class="btn btn-sm btn-success me-1" @onclick="AnalyzeAll">Analyze all</button>
-                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => Vis.ClearFiles()">Clear</button>
+                    <button class="btn btn-sm btn-success me-1" @onclick="AnalyzeAll" disabled="@Vis.IsSendingAll">Analyze all</button>
+                    @if (Vis.Items.Any(i => !i.TagsSent && !string.IsNullOrWhiteSpace(i.TagsText)))
+                    {
+                        <button class="btn btn-sm btn-outline-success me-1" @onclick="SendAllTags" disabled="@Vis.IsSendingAll"
+                                title="Send every file's unsent tag suggestions to Hydrus">
+                            @(Vis.IsSendingAll ? "Sending…" : $"Send all tags ({Vis.Items.Count(i => !i.TagsSent && !string.IsNullOrWhiteSpace(i.TagsText))})")
+                        </button>
+                    }
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => Vis.ClearFiles()" disabled="@Vis.IsSendingAll">Clear</button>
                 }
             </div>
         </div>
@@ -233,7 +246,7 @@
                                         <input class="form-control form-control-sm font-monospace" placeholder="no TAGS: line found — type tags to send, comma-separated"
                                                value="@item.TagsText" @onchange="@(e => { item.TagsText = (string?)e.Value ?? ""; item.TagsSent = false; })" />
                                         <button class="btn btn-sm @(item.TagsSent ? "btn-success" : "btn-outline-success") flex-shrink-0"
-                                                @onclick="() => SendTags(item)" disabled="@(item.TagsSent || string.IsNullOrWhiteSpace(item.TagsText))">
+                                                @onclick="() => SendTags(item)" disabled="@(item.TagsSent || Vis.IsSendingAll || string.IsNullOrWhiteSpace(item.TagsText))">
                                             @(item.TagsSent ? "Sent ✓" : "Send tags")
                                         </button>
                                     </div>
@@ -301,6 +314,9 @@
     private void AnalyzeAll() => _ = Vis.AnalyzeAllAsync();
 
     private Task SendTags(VisionService.VisionItem item) => Vis.SendTagsAsync(item, AiTagging);
+
+    // Fire-and-forget like AnalyzeAll; the service raises Changed per file.
+    private void SendAllTags() => _ = Vis.SendAllTagsAsync(AiTagging);
 
     private void UseDescribePreset() => SetPrompt(Opt.VisionDescribePromptDefault);
     private void UseReactionPreset() => SetPrompt(Opt.VisionReactionPromptDefault);
