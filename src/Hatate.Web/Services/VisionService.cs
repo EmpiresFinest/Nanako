@@ -57,7 +57,13 @@ namespace Hatate.Web.Services
 		};
 
 		private readonly List<VisionItem> items = new List<VisionItem>();
+		private readonly VisionLog log;
 		private CancellationTokenSource batchCts;
+
+		public VisionService(VisionLog log)
+		{
+			this.log = log;
+		}
 
 		public IReadOnlyList<VisionItem> Items => this.items;
 		public bool IsLoadingFiles { get; private set; }
@@ -176,7 +182,12 @@ namespace Hatate.Web.Services
 					.Where(t => t.Length > 0)
 					.ToArray();
 
-				JArray ids = await App.hydrusApi.SearchFiles(tags, inbox, archive);
+				string tagServiceKey = (Options.Default.VisionSearchTagServiceKey ?? "").Trim();
+				string fileServiceKey = (Options.Default.VisionFileServiceKey ?? "").Trim();
+
+				JArray ids = await App.hydrusApi.SearchFiles(tags, inbox, archive,
+					tagServiceKey.Length > 0 ? tagServiceKey : null,
+					fileServiceKey.Length > 0 ? fileServiceKey : null);
 
 				if (ids == null || App.hydrusApi.Unreachable) {
 					this.LastError = App.hydrusApi.LastErrorMessage ?? "Hydrus query failed.";
@@ -261,6 +272,15 @@ namespace Hatate.Web.Services
 
 				string content = await this.ChatCompletionAsync(image, ct);
 
+				// Full raw output (before the TAGS: line is parsed out) goes to the
+				// Vision log so the exact model response can be inspected later.
+				this.log.Add(new VisionLog.Entry {
+					FileId = item.FileId,
+					Model = (Options.Default.VisionModel ?? "").Trim(),
+					Elapsed = watch.Elapsed,
+					Response = content,
+				});
+
 				ParseResponse(content, out string body, out string tagsText);
 				item.Response = body;
 				item.TagsText = tagsText;
@@ -270,6 +290,13 @@ namespace Hatate.Web.Services
 				item.Error = "Cancelled.";
 			} catch (Exception ex) {
 				item.Error = RootMessage(ex);
+
+				this.log.Add(new VisionLog.Entry {
+					FileId = item.FileId,
+					Model = (Options.Default.VisionModel ?? "").Trim(),
+					Elapsed = watch.Elapsed,
+					Error = item.Error,
+				});
 			} finally {
 				item.IsAnalyzing = false;
 				this.Notify();
@@ -427,6 +454,16 @@ namespace Hatate.Web.Services
 				return "No tags to send.";
 			}
 
+			// Optionally stamp the marker tag (e.g. "ai_tagged") alongside the
+			// suggestions so AI-tagged files stay easy to find.
+			if (Options.Default.VisionAddMarkerTag) {
+				string marker = (Options.Default.VisionMarkerTag ?? "").Trim();
+
+				if (marker.Length > 0 && !tags.Contains(marker, StringComparer.OrdinalIgnoreCase)) {
+					tags.Add(marker);
+				}
+			}
+
 			if (!await App.hydrusApi.AddTagsForFileToService(item.Hash, tags, serviceKey)) {
 				return App.hydrusApi.LastErrorMessage ?? "Hydrus rejected the tags.";
 			}
@@ -457,6 +494,18 @@ namespace Hatate.Web.Services
 		Private
 		============================================
 		*/
+
+		/// <summary>
+		/// The request image for a currently loaded file id, for the
+		/// /img/vision/full endpoint (so "what did the model actually see" can be
+		/// opened in the browser). Null when the id isn't in the tab anymore.
+		/// </summary>
+		public async Task<byte[]> GetRequestImageBytesAsync(string fileId)
+		{
+			VisionItem item = this.items.FirstOrDefault(i => i.FileId == fileId);
+
+			return item == null ? null : await this.GetRequestImageAsync(item);
+		}
 
 		/// <summary>
 		/// The image bytes actually sent to the model: the full file downscaled to

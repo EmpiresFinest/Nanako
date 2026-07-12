@@ -1,63 +1,134 @@
 @page "/logs"
 @inject SearchLog Log
+@inject VisionLog VisLog
 @implements IDisposable
 
 <PageTitle>Nanako · Logs</PageTitle>
 
-<div class="d-flex align-items-center justify-content-between mb-2">
-    <h1 class="mb-0">Search logs</h1>
-    <div class="d-flex align-items-center gap-2">
-        <span class="text-secondary small">@Log.Count @(Log.Count == 1 ? "entry" : "entries")</span>
-        <button class="btn btn-outline-secondary btn-sm" @onclick="() => Log.Clear()" disabled="@(Log.Count == 0)">Clear</button>
-    </div>
-</div>
+<h1 class="mb-2">Logs</h1>
 
-<p class="text-secondary small">
-    One line per image search across the dashboard and the inbox monitor: which engine ran and what it
-    returned — <span class="badge bg-success">Found</span>, <span class="badge bg-dark">Not found</span>,
-    <span class="badge bg-info text-dark">Rate limited</span>, <span class="badge bg-danger">Error</span> or
-    <span class="badge bg-secondary">Skipped</span>. Newest first. Held in memory (last 500) and cleared on restart.
-</p>
+<ul class="nav nav-tabs mb-3">
+    <li class="nav-item">
+        <button class="nav-link @(tab == "search" ? "active" : "")" @onclick="@(() => tab = "search")">
+            Search <span class="badge bg-secondary ms-1">@Log.Count</span>
+        </button>
+    </li>
+    <li class="nav-item">
+        <button class="nav-link @(tab == "vision" ? "active" : "")" @onclick="@(() => tab = "vision")">
+            AI Vision <span class="badge bg-secondary ms-1">@VisLog.Count</span>
+        </button>
+    </li>
+</ul>
 
-@if (Log.Count == 0)
+@if (tab == "search")
 {
-    <div class="text-secondary p-4 text-center border rounded">No searches logged yet. Run a search on the dashboard.</div>
+    <div class="d-flex align-items-center justify-content-between mb-2">
+        <p class="text-secondary small mb-0 me-3">
+            One line per image search across the dashboard and the inbox monitor: which engine ran and what it
+            returned — <span class="badge bg-success">Found</span>, <span class="badge bg-dark">Not found</span>,
+            <span class="badge bg-info text-dark">Rate limited</span>, <span class="badge bg-danger">Error</span> or
+            <span class="badge bg-secondary">Skipped</span>. Newest first. Held in memory (last 500) and cleared on restart.
+        </p>
+        <button class="btn btn-outline-secondary btn-sm flex-shrink-0" @onclick="() => Log.Clear()" disabled="@(Log.Count == 0)">Clear</button>
+    </div>
+
+    @if (Log.Count == 0)
+    {
+        <div class="text-secondary p-4 text-center border rounded">No searches logged yet. Run a search on the dashboard.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr>
+                        <th style="width:6rem;">Time</th>
+                        <th style="width:6rem;">Engine</th>
+                        <th style="width:8rem;">Outcome</th>
+                        <th>Detail</th>
+                        <th style="width:12rem;">Image</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var e in Log.Entries)
+                    {
+                        <tr class="@(e.IsError ? "table-warning" : "")">
+                            <td class="small text-nowrap">@e.TimeUtc.ToLocalTime().ToString("HH:mm:ss")</td>
+                            <td class="small">@e.Engine</td>
+                            <td>@OutcomeBadge(e.Outcome)</td>
+                            <td class="small">@e.Detail</td>
+                            <td class="small font-monospace text-truncate" style="max-width:12rem;" title="@e.Image">@e.Image</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
 }
 else
 {
-    <div class="table-responsive">
-        <table class="table table-sm align-middle">
-            <thead>
-                <tr>
-                    <th style="width:6rem;">Time</th>
-                    <th style="width:6rem;">Engine</th>
-                    <th style="width:8rem;">Outcome</th>
-                    <th>Detail</th>
-                    <th style="width:12rem;">Image</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var e in Log.Entries)
-                {
-                    <tr class="@(e.IsError ? "table-warning" : "")">
-                        <td class="small text-nowrap">@e.TimeUtc.ToLocalTime().ToString("HH:mm:ss")</td>
-                        <td class="small">@e.Engine</td>
-                        <td>@OutcomeBadge(e.Outcome)</td>
-                        <td class="small">@e.Detail</td>
-                        <td class="small font-monospace text-truncate" style="max-width:12rem;" title="@e.Image">@e.Image</td>
-                    </tr>
-                }
-            </tbody>
-        </table>
+    <div class="d-flex align-items-center justify-content-between mb-2">
+        <p class="text-secondary small mb-0 me-3">
+            The full, raw response the model returned for each AI Vision analysis (before the
+            <code>TAGS:</code> line is parsed out), newest first. Held in memory (last 200) and cleared on restart.
+        </p>
+        <button class="btn btn-outline-secondary btn-sm flex-shrink-0" @onclick="() => VisLog.Clear()" disabled="@(VisLog.Count == 0)">Clear</button>
     </div>
+
+    @if (VisLog.Count == 0)
+    {
+        <div class="text-secondary p-4 text-center border rounded">No AI Vision responses logged yet. Analyze a file on the AI Vision tab.</div>
+    }
+    else
+    {
+        <div class="list-group">
+            @foreach (var e in VisLog.Entries)
+            {
+                <div class="list-group-item @(e.IsError ? "list-group-item-warning" : "")">
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <span class="small text-nowrap text-secondary">@e.TimeUtc.ToLocalTime().ToString("HH:mm:ss")</span>
+                        <a class="small font-monospace" href="@($"img/vision/full/{e.FileId}")" target="_blank"
+                           title="Open the image as sent to the AI (only while the file is still loaded on the Vision tab)">file @e.FileId</a>
+                        <span class="small text-secondary text-truncate" style="max-width:20rem;" title="@e.Model">@e.Model</span>
+                        @if (e.Elapsed is { } t)
+                        {
+                            <span class="badge bg-dark">@t.TotalSeconds.ToString("0.#")s</span>
+                        }
+                        @if (e.IsError)
+                        {
+                            <span class="badge bg-danger">error</span>
+                        }
+                    </div>
+                    @if (e.IsError)
+                    {
+                        <div class="small text-danger mt-1" style="white-space:pre-wrap;">@e.Error</div>
+                    }
+                    else
+                    {
+                        <pre class="small mb-0 mt-1" style="white-space:pre-wrap; word-break:break-word;">@e.Response</pre>
+                    }
+                </div>
+            }
+        </div>
+    }
 }
 
 @code {
-    protected override void OnInitialized() => Log.Changed += OnChanged;
+    private string tab = "search";
+
+    protected override void OnInitialized()
+    {
+        Log.Changed += OnChanged;
+        VisLog.Changed += OnChanged;
+    }
 
     private async void OnChanged() => await InvokeAsync(StateHasChanged);
 
-    public void Dispose() => Log.Changed -= OnChanged;
+    public void Dispose()
+    {
+        Log.Changed -= OnChanged;
+        VisLog.Changed -= OnChanged;
+    }
 
     private static MarkupString OutcomeBadge(string outcome)
     {

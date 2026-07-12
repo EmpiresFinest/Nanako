@@ -103,27 +103,60 @@
                 <div class="form-text">Queue-trigger tag deleted from a file once its tags are sent. Empty = off.</div>
             </div>
         </div>
+
+        <div class="row g-3 mt-1">
+            <div class="col-md-4">
+                <label class="form-label small fw-bold" for="vis-marker">Marker tag on send</label>
+                <div class="input-group input-group-sm">
+                    <div class="input-group-text">
+                        <input class="form-check-input mt-0" type="checkbox" id="vis-marker-on"
+                               checked="@Opt.Default.VisionAddMarkerTag" @onchange="@(e => SaveBool(v => Opt.Default.VisionAddMarkerTag = v, e))"
+                               title="Also add the marker tag to every file whose tags are sent" />
+                    </div>
+                    <input id="vis-marker" class="form-control font-monospace" placeholder="ai_tagged"
+                           value="@Opt.Default.VisionMarkerTag" @onchange="@(e => SaveString(v => Opt.Default.VisionMarkerTag = v, e))"
+                           disabled="@(!Opt.Default.VisionAddMarkerTag)" />
+                </div>
+                <div class="form-text">When checked, <strong>Send tags</strong> also stamps this tag on the file — same idea as the AI tagger's <code>ai_tagged</code> marker.</div>
+            </div>
+        </div>
     </div>
 </div>
 
 @* ---------- Prompt ---------- *@
 <div class="card mb-3">
-    <div class="card-header d-flex align-items-center justify-content-between">
+    <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
         <span>Prompt</span>
-        <span>
-            <button class="btn btn-sm btn-outline-secondary me-1" @onclick="UseDescribePreset">Describe + tags</button>
-            <button class="btn btn-sm btn-outline-secondary" @onclick="UseReactionPreset">Reaction classifier</button>
+        <span class="d-flex align-items-center gap-1">
+            <select class="form-select form-select-sm" style="width:auto; max-width:16rem;" title="Load a saved prompt template"
+                    value="@selectedTemplate" @onchange="ApplyTemplate">
+                <option value="">— templates —</option>
+                @foreach (var t in Opt.Default.VisionPromptTemplates)
+                {
+                    <option value="@t.Name">@t.Name</option>
+                }
+            </select>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="UpdateSelectedTemplate" disabled="@(SelectedTemplateObj is null)"
+                    title="Overwrite the selected template with the prompt below">Save</button>
+            <button class="btn btn-sm btn-outline-danger" @onclick="DeleteSelectedTemplate" disabled="@(SelectedTemplateObj is null)"
+                    title="Delete the selected template">Delete</button>
         </span>
     </div>
     <div class="card-body">
-        <textarea class="form-control form-control-sm font-monospace" rows="4"
+        <textarea class="form-control form-control-sm font-monospace" rows="10"
                   value="@Opt.Default.VisionPrompt" @onchange="@(e => SaveString(v => Opt.Default.VisionPrompt = v, e))"></textarea>
-        <div class="form-text">
-            End the prompt with a request for a <code>TAGS:</code> line — Nanako parses it into editable tag suggestions you can send to Hydrus.
+        <div class="d-flex align-items-center gap-2 mt-2">
+            <input class="form-control form-control-sm" style="max-width:16rem;" placeholder="new template name"
+                   @bind="newTemplateName" @bind:event="oninput" />
+            <button class="btn btn-sm btn-outline-secondary flex-shrink-0" @onclick="SaveAsTemplate"
+                    disabled="@(string.IsNullOrWhiteSpace(newTemplateName))">Save as template</button>
+            <div class="form-text mt-0 ms-2">
+                End the prompt with a request for a <code>TAGS:</code> line — Nanako parses it into editable tag suggestions you can send to Hydrus.
+            </div>
         </div>
         <details class="mt-2">
             <summary class="small text-secondary" style="cursor:pointer;">System prompt</summary>
-            <textarea class="form-control form-control-sm font-monospace mt-2" rows="2"
+            <textarea class="form-control form-control-sm font-monospace mt-2" rows="4"
                       value="@Opt.Default.VisionSystemPrompt" @onchange="@(e => SaveString(v => Opt.Default.VisionSystemPrompt = v, e))"></textarea>
         </details>
     </div>
@@ -134,10 +167,32 @@
     <div class="card-header">Files from Hydrus</div>
     <div class="card-body">
         <div class="row g-2 align-items-end">
-            <div class="col-lg-5">
+            <div class="col-lg-4">
                 <label class="form-label small fw-bold" for="vis-query">Tag query (comma-separated, empty = everything)</label>
                 <input id="vis-query" class="form-control form-control-sm" placeholder="e.g. reaction, system:filetype is image"
                        value="@Opt.Default.VisionQueryTags" @onchange="@(e => SaveString(v => Opt.Default.VisionQueryTags = v, e))" />
+            </div>
+            <div class="col-auto">
+                <label class="form-label small fw-bold" for="vis-fileservice">File service</label>
+                <select id="vis-fileservice" class="form-select form-select-sm" style="max-width:11rem;"
+                        value="@Opt.Default.VisionFileServiceKey" @onchange="@(e => SaveString(v => Opt.Default.VisionFileServiceKey = v, e))">
+                    <option value="">— default —</option>
+                    @foreach (var svc in fileServices)
+                    {
+                        <option value="@svc.Value">@svc.Key</option>
+                    }
+                </select>
+            </div>
+            <div class="col-auto">
+                <label class="form-label small fw-bold" for="vis-searchtagservice">Tag service</label>
+                <select id="vis-searchtagservice" class="form-select form-select-sm" style="max-width:11rem;"
+                        value="@Opt.Default.VisionSearchTagServiceKey" @onchange="@(e => SaveString(v => Opt.Default.VisionSearchTagServiceKey = v, e))">
+                    <option value="">— all known tags —</option>
+                    @foreach (var svc in searchTagServices)
+                    {
+                        <option value="@svc.Value">@svc.Key</option>
+                    }
+                </select>
             </div>
             <div class="col-auto">
                 <label class="form-label small fw-bold" for="vis-limit">Limit</label>
@@ -201,7 +256,7 @@
                 {
                     <div class="list-group-item">
                         <div class="d-flex gap-3">
-                            <a href="@($"img/vision/{item.FileId}")" target="_blank" class="flex-shrink-0" title="Open thumbnail in a new tab">
+                            <a href="@($"img/vision/full/{item.FileId}")" target="_blank" class="flex-shrink-0" title="Open the image as sent to the AI (downscaled full file; thumbnail frame for videos)">
                                 <img src="@($"img/vision/{item.FileId}")" alt="file @item.FileId" loading="lazy"
                                      style="width:110px;height:110px;object-fit:contain;background:rgba(0,0,0,0.25);border-radius:0.35rem;" />
                             </a>
@@ -263,16 +318,26 @@
 @code {
     private List<string> availableModels = new();
     private List<KeyValuePair<string, string>> tagServices = new();
+    private List<KeyValuePair<string, string>> fileServices = new();
+    private List<KeyValuePair<string, string>> searchTagServices = new();
     private bool isTestingConnection;
     private bool connectionOk;
     private string? connectionStatus;
+    private string selectedTemplate = "";
+    private string newTemplateName = "";
 
     protected override async Task OnInitializedAsync()
     {
         Vis.Changed += OnChanged;
 
-        // Best effort: the picker is just convenience, the page works without Hydrus.
-        try { tagServices = await Hatate.App.hydrusApi.GetTagServicesAsync(); } catch { }
+        // Best effort: the pickers are just convenience, the page works without Hydrus.
+        try
+        {
+            tagServices = await Hatate.App.hydrusApi.GetTagServicesAsync();
+            fileServices = await Hatate.App.hydrusApi.GetFileServicesAsync();
+            searchTagServices = await Hatate.App.hydrusApi.GetSearchTagServicesAsync();
+        }
+        catch { }
     }
 
     private async void OnChanged() => await InvokeAsync(StateHasChanged);
@@ -318,12 +383,63 @@
     // Fire-and-forget like AnalyzeAll; the service raises Changed per file.
     private void SendAllTags() => _ = Vis.SendAllTagsAsync(AiTagging);
 
-    private void UseDescribePreset() => SetPrompt(Opt.VisionDescribePromptDefault);
-    private void UseReactionPreset() => SetPrompt(Opt.VisionReactionPromptDefault);
+    private Opt.VisionPromptTemplate? SelectedTemplateObj =>
+        Opt.Default.VisionPromptTemplates.FirstOrDefault(t => t.Name == selectedTemplate);
 
-    private void SetPrompt(string prompt)
+    private void ApplyTemplate(ChangeEventArgs e)
     {
-        Opt.Default.VisionPrompt = prompt;
+        selectedTemplate = (string?)e.Value ?? "";
+
+        if (SelectedTemplateObj is { } t)
+        {
+            Opt.Default.VisionPrompt = t.Prompt;
+            Opt.Default.Save();
+        }
+    }
+
+    private void UpdateSelectedTemplate()
+    {
+        if (SelectedTemplateObj is { } t)
+        {
+            t.Prompt = Opt.Default.VisionPrompt ?? "";
+            Opt.Default.Save();
+        }
+    }
+
+    private void DeleteSelectedTemplate()
+    {
+        if (SelectedTemplateObj is { } t)
+        {
+            Opt.Default.VisionPromptTemplates.Remove(t);
+            selectedTemplate = "";
+            Opt.Default.Save();
+        }
+    }
+
+    private void SaveAsTemplate()
+    {
+        string name = (newTemplateName ?? "").Trim();
+
+        if (name.Length == 0)
+        {
+            return;
+        }
+
+        var existing = Opt.Default.VisionPromptTemplates
+            .FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        if (existing is not null)
+        {
+            existing.Prompt = Opt.Default.VisionPrompt ?? "";
+            selectedTemplate = existing.Name;
+        }
+        else
+        {
+            Opt.Default.VisionPromptTemplates.Add(new Opt.VisionPromptTemplate { Name = name, Prompt = Opt.Default.VisionPrompt ?? "" });
+            selectedTemplate = name;
+        }
+
+        newTemplateName = "";
         Opt.Default.Save();
     }
 

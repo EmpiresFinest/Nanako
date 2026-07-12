@@ -59,7 +59,8 @@ builder.Services.AddSingleton<Hatate.Tagging.ILocalTagger, Hatate.Tagging.OnnxLo
 builder.Services.AddSingleton<AiTaggingService>();
 builder.Services.AddSingleton<ModelManagerService>();
 
-// Standalone AI Vision tab (LLM endpoint client + page state).
+// Standalone AI Vision tab (LLM endpoint client + page state + response log).
+builder.Services.AddSingleton<VisionLog>();
 builder.Services.AddSingleton<VisionService>();
 
 // Standalone Browse tab (Hydrus image browser state).
@@ -143,6 +144,25 @@ app.MapGet("/img/vision/{fileId:long}", async (long fileId) =>
     }
 
     // Hydrus thumbnails are PNG or JPEG regardless of the source file type.
+    bool isPng = bytes.Length > 3 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
+
+    return Microsoft.AspNetCore.Http.Results.File(bytes, isPng ? "image/png" : "image/jpeg");
+});
+
+// Serve the EXACT image the AI Vision tab sends to the model (full file downscaled
+// to VisionMaxImageEdge as JPEG; thumbnail frame for videos) so clicking a file on
+// the Vision tab shows what the model actually saw. Only works for loaded files.
+app.MapGet("/img/vision/full/{fileId:long}", async (long fileId, VisionService vision) =>
+{
+    byte[]? bytes = await vision.GetRequestImageBytesAsync(fileId.ToString());
+
+    if (bytes is null || bytes.Length == 0)
+    {
+        return Microsoft.AspNetCore.Http.Results.NotFound();
+    }
+
+    // Usually the re-encoded JPEG, but the video/undecodable fallback is the raw
+    // Hydrus thumbnail, which can be PNG.
     bool isPng = bytes.Length > 3 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
 
     return Microsoft.AspNetCore.Http.Results.File(bytes, isPng ? "image/png" : "image/jpeg");

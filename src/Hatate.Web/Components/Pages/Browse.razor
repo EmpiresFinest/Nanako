@@ -825,15 +825,20 @@ else if (!Br.IsSearching)
 
     private async Task CopyToClipboard(string text)
     {
+        // nanakoCopyText (wwwroot/js/nanako.js) falls back to execCommand when
+        // navigator.clipboard is unavailable (plain-HTTP LAN deployments).
+        bool ok;
+
         try
         {
-            await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
-            copiedFlash = "Copied: " + text;
+            ok = await JS.InvokeAsync<bool>("nanakoCopyText", text);
         }
         catch
         {
-            copiedFlash = "Copy failed — link: " + text;
+            ok = false;
         }
+
+        copiedFlash = ok ? "Copied: " + text : "Copy failed — link: " + text;
     }
 
     private void ViewerKeyDown(KeyboardEventArgs e)

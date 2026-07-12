@@ -265,6 +265,22 @@ namespace Hatate.Properties
 		public string VisionSystemPrompt { get; set; } = "You analyze images from the user's personal collection. Be concise, direct and accurate.";
 		public string VisionPrompt { get; set; } = VisionDescribePromptDefault;
 
+		// User-editable named prompt templates, swappable from the Vision tab. Seeded
+		// with the two built-in presets; Replace stops Newtonsoft from appending the
+		// seeds onto a list loaded from settings.json (duplicating them every run).
+		[JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+		public System.Collections.Generic.List<VisionPromptTemplate> VisionPromptTemplates { get; set; } =
+			new System.Collections.Generic.List<VisionPromptTemplate> {
+				new VisionPromptTemplate { Name = "Describe + tags", Prompt = VisionDescribePromptDefault },
+				new VisionPromptTemplate { Name = "Reaction classifier", Prompt = VisionReactionPromptDefault },
+			};
+
+		public sealed class VisionPromptTemplate
+		{
+			public string Name { get; set; } = "";
+			public string Prompt { get; set; } = "";
+		}
+
 		// Generation parameters for /chat/completions.
 		public int VisionMaxTokens { get; set; } = 600;
 		public double VisionTemperature { get; set; } = 0.2;
@@ -281,11 +297,21 @@ namespace Hatate.Properties
 		// Vision tags are sent — e.g. a "reaction:unsorted" queue-trigger tag. Empty = off.
 		public string VisionRemoveTagAfterSend { get; set; } = "";
 
+		// When true, "Send tags" also stamps the marker tag below on every file it
+		// tags — same idea as the AI tagger's AiAddMarkerTag/AiMarkerTag sentinel.
+		public bool VisionAddMarkerTag { get; set; } = false;
+		public string VisionMarkerTag { get; set; } = "ai_tagged";
+
 		// Last file query used on the Vision tab (restored on revisit).
 		public string VisionQueryTags { get; set; } = "";
 		public int VisionQueryLimit { get; set; } = 20;
 		public bool VisionQueryInbox { get; set; } = false;
 		public bool VisionQueryArchive { get; set; } = false;
+
+		// Search domain for the Vision file query. Empty = Hydrus defaults
+		// ("all my files" / "all known tags").
+		public string VisionFileServiceKey { get; set; } = "";
+		public string VisionSearchTagServiceKey { get; set; } = "";
 
 		// Built-in prompt presets offered by the Vision tab.
 		[JsonIgnore]
