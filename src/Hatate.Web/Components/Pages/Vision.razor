@@ -1,0 +1,339 @@
+@page "/vision"
+@inject VisionService Vis
+@inject AiTaggingService AiTagging
+@implements IDisposable
+@using Opt = Hatate.Properties.Settings
+
+<PageTitle>Nanako · AI Vision</PageTitle>
+
+<h1 class="mb-1">AI Vision</h1>
+<p class="text-secondary small mb-3">
+    Send images from Hydrus to a local LLM (LM Studio, Ollama, or any OpenAI-compatible server)
+    for freeform analysis. Standalone — nothing here touches the search or monitor workflow,
+    and tags are only written when you press <strong>Send tags</strong>.
+</p>
+
+@* ---------- Endpoint ---------- *@
+<div class="card mb-3">
+    <div class="card-header">LLM endpoint</div>
+    <div class="card-body">
+        <div class="row g-3">
+            <div class="col-lg-5">
+                <label class="form-label small fw-bold" for="vis-endpoint">Server URL</label>
+                <input id="vis-endpoint" class="form-control form-control-sm" placeholder="http://192.168.x.x:1234 (LM Studio default port)"
+                       value="@Opt.Default.VisionEndpoint" @onchange="@(e => SaveString(v => Opt.Default.VisionEndpoint = v, e))" />
+                <div class="form-text">Nanako runs in Docker, so use the LAN IP of the machine running the LLM — not <code>localhost</code>. In LM Studio: Developer tab → Start server.</div>
+            </div>
+            <div class="col-lg-3">
+                <label class="form-label small fw-bold" for="vis-apikey">API key (optional)</label>
+                <input id="vis-apikey" type="password" class="form-control form-control-sm" placeholder="not needed for LM Studio"
+                       value="@Opt.Default.VisionApiKey" @onchange="@(e => SaveString(v => Opt.Default.VisionApiKey = v, e))" />
+            </div>
+            <div class="col-lg-4">
+                <label class="form-label small fw-bold" for="vis-model">Model</label>
+                <div class="input-group input-group-sm">
+                    @if (availableModels.Count > 0)
+                    {
+                        <select id="vis-model" class="form-select form-select-sm"
+                                value="@Opt.Default.VisionModel" @onchange="@(e => SaveString(v => Opt.Default.VisionModel = v, e))">
+                            @if (!availableModels.Contains(Opt.Default.VisionModel))
+                            {
+                                <option value="@Opt.Default.VisionModel">@(string.IsNullOrEmpty(Opt.Default.VisionModel) ? "— pick a model —" : Opt.Default.VisionModel)</option>
+                            }
+                            @foreach (var m in availableModels)
+                            {
+                                <option value="@m">@m</option>
+                            }
+                        </select>
+                    }
+                    else
+                    {
+                        <input id="vis-model" class="form-control form-control-sm" placeholder="e.g. qwen3-vl-8b"
+                               value="@Opt.Default.VisionModel" @onchange="@(e => SaveString(v => Opt.Default.VisionModel = v, e))" />
+                    }
+                    <button class="btn btn-outline-secondary" @onclick="RefreshModels" disabled="@isTestingConnection" title="Fetch the model list from the server (also tests the connection)">
+                        @(isTestingConnection ? "…" : "↻")
+                    </button>
+                </div>
+                @if (connectionStatus != null)
+                {
+                    <div class="form-text @(connectionOk ? "text-success" : "text-danger")">@connectionStatus</div>
+                }
+            </div>
+        </div>
+
+        <div class="row g-3 mt-1">
+            <div class="col-md-2">
+                <label class="form-label small fw-bold" for="vis-maxtok">Max tokens</label>
+                <input id="vis-maxtok" type="number" min="50" max="8000" class="form-control form-control-sm"
+                       value="@Opt.Default.VisionMaxTokens" @onchange="@(e => SaveInt(v => Opt.Default.VisionMaxTokens = v, e, 600))" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold" for="vis-temp">Temperature</label>
+                <input id="vis-temp" type="number" min="0" max="2" step="0.1" class="form-control form-control-sm"
+                       value="@Opt.Default.VisionTemperature" @onchange="@(e => SaveDouble(v => Opt.Default.VisionTemperature = v, e, 0.2))" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold" for="vis-edge">Max image edge (px)</label>
+                <input id="vis-edge" type="number" min="256" max="4096" step="128" class="form-control form-control-sm"
+                       value="@Opt.Default.VisionMaxImageEdge" @onchange="@(e => SaveInt(v => Opt.Default.VisionMaxImageEdge = v, e, 1024))" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label small fw-bold" for="vis-tagservice">Tag service for "Send tags"</label>
+                @if (tagServices.Count > 0)
+                {
+                    <select id="vis-tagservice" class="form-select form-select-sm"
+                            value="@Opt.Default.VisionTagServiceKey" @onchange="@(e => SaveString(v => Opt.Default.VisionTagServiceKey = v, e))">
+                        <option value="">— AI tag service (default) —</option>
+                        @foreach (var svc in tagServices)
+                        {
+                            <option value="@svc.Value">@svc.Key</option>
+                        }
+                    </select>
+                }
+                else
+                {
+                    <div class="form-text mt-0">Falls back to the AI tag service (<code>ai_tags</code>). Hydrus wasn't reachable to list services.</div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@* ---------- Prompt ---------- *@
+<div class="card mb-3">
+    <div class="card-header d-flex align-items-center justify-content-between">
+        <span>Prompt</span>
+        <span>
+            <button class="btn btn-sm btn-outline-secondary me-1" @onclick="UseDescribePreset">Describe + tags</button>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="UseReactionPreset">Reaction classifier</button>
+        </span>
+    </div>
+    <div class="card-body">
+        <textarea class="form-control form-control-sm font-monospace" rows="4"
+                  value="@Opt.Default.VisionPrompt" @onchange="@(e => SaveString(v => Opt.Default.VisionPrompt = v, e))"></textarea>
+        <div class="form-text">
+            End the prompt with a request for a <code>TAGS:</code> line — Nanako parses it into editable tag suggestions you can send to Hydrus.
+        </div>
+        <details class="mt-2">
+            <summary class="small text-secondary" style="cursor:pointer;">System prompt</summary>
+            <textarea class="form-control form-control-sm font-monospace mt-2" rows="2"
+                      value="@Opt.Default.VisionSystemPrompt" @onchange="@(e => SaveString(v => Opt.Default.VisionSystemPrompt = v, e))"></textarea>
+        </details>
+    </div>
+</div>
+
+@* ---------- Files ---------- *@
+<div class="card">
+    <div class="card-header">Files from Hydrus</div>
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-lg-5">
+                <label class="form-label small fw-bold" for="vis-query">Tag query (comma-separated, empty = everything)</label>
+                <input id="vis-query" class="form-control form-control-sm" placeholder="e.g. reaction, system:filetype is image"
+                       value="@Opt.Default.VisionQueryTags" @onchange="@(e => SaveString(v => Opt.Default.VisionQueryTags = v, e))" />
+            </div>
+            <div class="col-auto">
+                <label class="form-label small fw-bold" for="vis-limit">Limit</label>
+                <input id="vis-limit" type="number" min="1" max="200" class="form-control form-control-sm" style="width:5.5rem;"
+                       value="@Opt.Default.VisionQueryLimit" @onchange="@(e => SaveInt(v => Opt.Default.VisionQueryLimit = v, e, 20))" />
+            </div>
+            <div class="col-auto">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="vis-inbox"
+                           checked="@Opt.Default.VisionQueryInbox" @onchange="@(e => SaveBool(v => Opt.Default.VisionQueryInbox = v, e))" />
+                    <label class="form-check-label small" for="vis-inbox">Inbox only</label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="vis-archive"
+                           checked="@Opt.Default.VisionQueryArchive" @onchange="@(e => SaveBool(v => Opt.Default.VisionQueryArchive = v, e))" />
+                    <label class="form-check-label small" for="vis-archive">Archive only</label>
+                </div>
+            </div>
+            <div class="col-auto">
+                <button class="btn btn-sm btn-primary" @onclick="LoadFiles" disabled="@(Vis.IsLoadingFiles || Vis.IsBatchRunning)">
+                    @(Vis.IsLoadingFiles ? "Loading…" : "Load files")
+                </button>
+            </div>
+            <div class="col-auto ms-auto">
+                @if (Vis.IsBatchRunning)
+                {
+                    <button class="btn btn-sm btn-danger" @onclick="() => Vis.StopBatch()">Stop</button>
+                }
+                else if (Vis.Items.Count > 0)
+                {
+                    <button class="btn btn-sm btn-success me-1" @onclick="AnalyzeAll">Analyze all</button>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => Vis.ClearFiles()">Clear</button>
+                }
+            </div>
+        </div>
+
+        @if (Vis.LastError != null)
+        {
+            <div class="alert alert-warning py-2 small mt-3 mb-0" style="white-space:pre-line;">@Vis.LastError</div>
+        }
+
+        @if (Vis.Items.Count == 0 && !Vis.IsLoadingFiles)
+        {
+            <div class="text-secondary small mt-3">No files loaded. Enter a query (or leave it empty) and press <strong>Load files</strong>.</div>
+        }
+        else if (Vis.Items.Count > 0)
+        {
+            <div class="small text-secondary mt-3 mb-2">
+                @Vis.Items.Count file(s) · @Vis.Items.Count(i => i.HasResponse) analyzed
+            </div>
+
+            <div class="list-group">
+                @foreach (var item in Vis.Items)
+                {
+                    <div class="list-group-item">
+                        <div class="d-flex gap-3">
+                            <a href="@($"img/vision/{item.FileId}")" target="_blank" class="flex-shrink-0" title="Open thumbnail in a new tab">
+                                <img src="@($"img/vision/{item.FileId}")" alt="file @item.FileId" loading="lazy"
+                                     style="width:110px;height:110px;object-fit:contain;background:rgba(0,0,0,0.25);border-radius:0.35rem;" />
+                            </a>
+                            <div class="flex-grow-1" style="min-width:0;">
+                                <div class="d-flex align-items-center gap-2 mb-1">
+                                    <span class="text-secondary small">file @item.FileId</span>
+                                    @if (item.IsVideo)
+                                    {
+                                        <span class="badge bg-dark">video · thumbnail frame</span>
+                                    }
+                                    @if (item.IsAnalyzing)
+                                    {
+                                        <span class="badge bg-info text-dark">analyzing…</span>
+                                    }
+                                    else if (item.Error != null)
+                                    {
+                                        <span class="badge bg-danger">error</span>
+                                    }
+                                    else if (item.HasResponse)
+                                    {
+                                        <span class="badge bg-success">done@(item.Elapsed is { } t ? $" · {t.TotalSeconds:0.#}s" : "")</span>
+                                    }
+                                    <button class="btn btn-sm btn-outline-primary ms-auto py-0" @onclick="() => Analyze(item)"
+                                            disabled="@(item.IsAnalyzing || Vis.IsBatchRunning)">
+                                        @(item.HasResponse || item.Error != null ? "Re-analyze" : "Analyze")
+                                    </button>
+                                </div>
+
+                                @if (item.Error != null)
+                                {
+                                    <div class="small text-danger">@item.Error</div>
+                                }
+
+                                @if (!string.IsNullOrEmpty(item.Response))
+                                {
+                                    <div class="small mb-2" style="white-space:pre-line;">@item.Response</div>
+                                }
+
+                                @if (item.HasResponse)
+                                {
+                                    <div class="d-flex gap-2 align-items-center">
+                                        <input class="form-control form-control-sm font-monospace" placeholder="no TAGS: line found — type tags to send, comma-separated"
+                                               value="@item.TagsText" @onchange="@(e => { item.TagsText = (string?)e.Value ?? ""; item.TagsSent = false; })" />
+                                        <button class="btn btn-sm @(item.TagsSent ? "btn-success" : "btn-outline-success") flex-shrink-0"
+                                                @onclick="() => SendTags(item)" disabled="@(item.TagsSent || string.IsNullOrWhiteSpace(item.TagsText))">
+                                            @(item.TagsSent ? "Sent ✓" : "Send tags")
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private List<string> availableModels = new();
+    private List<KeyValuePair<string, string>> tagServices = new();
+    private bool isTestingConnection;
+    private bool connectionOk;
+    private string? connectionStatus;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Vis.Changed += OnChanged;
+
+        // Best effort: the picker is just convenience, the page works without Hydrus.
+        try { tagServices = await Hatate.App.hydrusApi.GetTagServicesAsync(); } catch { }
+    }
+
+    private async void OnChanged() => await InvokeAsync(StateHasChanged);
+
+    private async Task RefreshModels()
+    {
+        isTestingConnection = true;
+        connectionStatus = null;
+
+        var models = await Vis.ListModelsAsync();
+
+        isTestingConnection = false;
+
+        if (models == null)
+        {
+            connectionOk = false;
+            connectionStatus = Vis.LastError;
+            return;
+        }
+
+        availableModels = models;
+        connectionOk = true;
+        connectionStatus = $"Connected — {models.Count} model(s) available.";
+
+        // Auto-select a lone model so "connect → analyze" is two clicks.
+        if (string.IsNullOrEmpty(Opt.Default.VisionModel) && models.Count == 1)
+        {
+            Opt.Default.VisionModel = models[0];
+            Opt.Default.Save();
+        }
+    }
+
+    private Task LoadFiles() => Vis.LoadFilesAsync(
+        Opt.Default.VisionQueryTags, Opt.Default.VisionQueryInbox, Opt.Default.VisionQueryArchive, Opt.Default.VisionQueryLimit);
+
+    private Task Analyze(VisionService.VisionItem item) => Vis.AnalyzeAsync(item);
+
+    // Fire-and-forget so the UI stays responsive; the service raises Changed as it goes.
+    private void AnalyzeAll() => _ = Vis.AnalyzeAllAsync();
+
+    private Task SendTags(VisionService.VisionItem item) => Vis.SendTagsAsync(item, AiTagging);
+
+    private void UseDescribePreset() => SetPrompt(Opt.VisionDescribePromptDefault);
+    private void UseReactionPreset() => SetPrompt(Opt.VisionReactionPromptDefault);
+
+    private void SetPrompt(string prompt)
+    {
+        Opt.Default.VisionPrompt = prompt;
+        Opt.Default.Save();
+    }
+
+    private void SaveString(Action<string> setter, ChangeEventArgs e)
+    {
+        setter(((string?)e.Value ?? "").Trim());
+        Opt.Default.Save();
+    }
+
+    private void SaveBool(Action<bool> setter, ChangeEventArgs e)
+    {
+        setter((bool)(e.Value ?? false));
+        Opt.Default.Save();
+    }
+
+    private void SaveInt(Action<int> setter, ChangeEventArgs e, int fallback)
+    {
+        setter(int.TryParse((string?)e.Value, out int v) ? v : fallback);
+        Opt.Default.Save();
+    }
+
+    private void SaveDouble(Action<double> setter, ChangeEventArgs e, double fallback)
+    {
+        setter(double.TryParse((string?)e.Value, System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : fallback);
+        Opt.Default.Save();
+    }
+
+    public void Dispose() => Vis.Changed -= OnChanged;
+}

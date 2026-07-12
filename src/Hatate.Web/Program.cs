@@ -59,6 +59,9 @@ builder.Services.AddSingleton<Hatate.Tagging.ILocalTagger, Hatate.Tagging.OnnxLo
 builder.Services.AddSingleton<AiTaggingService>();
 builder.Services.AddSingleton<ModelManagerService>();
 
+// Standalone AI Vision tab (LLM endpoint client + page state).
+builder.Services.AddSingleton<VisionService>();
+
 // Background inbox monitor (singleton + hosted service so the UI can read/drive it).
 builder.Services.AddSingleton<MonitorService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MonitorService>());
@@ -123,6 +126,23 @@ app.MapGet("/file/local/{index:int}", async (int index, SearchSession session) =
     string contentType = string.IsNullOrEmpty(r.Mime) ? "application/octet-stream" : r.Mime;
 
     return Microsoft.AspNetCore.Http.Results.File(bytes, contentType, enableRangeProcessing: true);
+});
+
+// Serve a file's Hydrus thumbnail by file id for the AI Vision tab's grid (its
+// items aren't part of the SearchSession, so the /img/local route can't serve them).
+app.MapGet("/img/vision/{fileId:long}", async (long fileId) =>
+{
+    byte[]? bytes = await HApp.hydrusApi.GetThumbnailBytesAsync(fileId.ToString());
+
+    if (bytes is null || bytes.Length == 0)
+    {
+        return Microsoft.AspNetCore.Http.Results.NotFound();
+    }
+
+    // Hydrus thumbnails are PNG or JPEG regardless of the source file type.
+    bool isPng = bytes.Length > 3 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
+
+    return Microsoft.AspNetCore.Http.Results.File(bytes, isPng ? "image/png" : "image/jpeg");
 });
 
 app.MapRazorComponents<Hatate.Web.Components.App>()

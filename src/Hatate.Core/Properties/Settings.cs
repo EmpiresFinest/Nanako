@@ -247,6 +247,73 @@ namespace Hatate.Properties
 
 		#endregion
 
+		#region Vision LLM (standalone AI Vision tab)
+
+		// Base URL of an OpenAI-compatible API (LM Studio, Ollama, llama.cpp server...).
+		// e.g. "http://192.168.1.50:1234/v1" for LM Studio on another LAN machine.
+		// Deliberately empty by default: in the container "localhost" would be wrong.
+		public string VisionEndpoint { get; set; } = "";
+
+		// Optional bearer token. LM Studio ignores it; hosted endpoints need one.
+		public string VisionApiKey { get; set; } = "";
+
+		// Model identifier as reported by GET /v1/models (e.g. "qwen3-vl-8b").
+		public string VisionModel { get; set; } = "";
+
+		// Prompts. The user prompt asks the model to end with a "TAGS:" line, which the
+		// Vision tab parses into suggested Hydrus tags. Both editable in the UI.
+		public string VisionSystemPrompt { get; set; } = "You analyze images from the user's personal collection. Be concise, direct and accurate.";
+		public string VisionPrompt { get; set; } = VisionDescribePromptDefault;
+
+		// Generation parameters for /chat/completions.
+		public int VisionMaxTokens { get; set; } = 600;
+		public double VisionTemperature { get; set; } = 0.2;
+
+		// Largest edge (px) images are downscaled to before being base64'd into the
+		// request. VLMs resize internally anyway; this keeps payloads small.
+		public int VisionMaxImageEdge { get; set; } = 1024;
+
+		// Hydrus tag service that "Send tags" writes to. Empty = fall back to the AI
+		// tag service (AiTagServiceKey / a service named "ai_tags").
+		public string VisionTagServiceKey { get; set; } = "";
+
+		// Last file query used on the Vision tab (restored on revisit).
+		public string VisionQueryTags { get; set; } = "";
+		public int VisionQueryLimit { get; set; } = 20;
+		public bool VisionQueryInbox { get; set; } = false;
+		public bool VisionQueryArchive { get; set; } = false;
+
+		// Built-in prompt presets offered by the Vision tab.
+		[JsonIgnore]
+		public static string VisionDescribePromptDefault
+		{
+			get
+			{
+				return "Describe this image concisely (2-3 sentences)."
+					+ " Then, on the very last line, output exactly:\n"
+					+ "TAGS: tag1, tag2, tag3\n"
+					+ "with 3 to 8 short lowercase booru-style tags describing the image.";
+			}
+		}
+
+		[JsonIgnore]
+		public static string VisionReactionPromptDefault
+		{
+			get
+			{
+				return "This is a reaction image. Identify the emotion or intent it conveys"
+					+ " (how someone would use it in a chat). Briefly explain in one sentence."
+					+ " Then, on the very last line, output exactly:\n"
+					+ "TAGS: reaction:emotion\n"
+					+ "using 1 or 2 reaction: tags with simple lowercase emotions, e.g."
+					+ " reaction:happy, reaction:smug, reaction:angry, reaction:crying,"
+					+ " reaction:laughing, reaction:shocked, reaction:confused, reaction:disgusted,"
+					+ " reaction:embarrassed, reaction:thinking, reaction:bored, reaction:thumbs up.";
+			}
+		}
+
+		#endregion
+
 		#region Better-image rules
 
 		public byte BetterImageRules_PreferedFileFormat { get; set; } = 1;
