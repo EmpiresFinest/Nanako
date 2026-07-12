@@ -93,41 +93,12 @@
                        value="@Opt.Default.BrowseMaxResults" @onchange="@(e => SaveInt(v => Opt.Default.BrowseMaxResults = v, e, 2000))" />
             </div>
             <div class="col-md-2">
-                <label class="form-label small fw-bold" for="br-group" title="Stack files sharing a value in this namespace (ordered inside by their page: tag)">Group by namespace</label>
-                <input id="br-group" class="form-control form-control-sm font-monospace" placeholder="e.g. pages"
+                <label class="form-label small fw-bold" for="br-group" title="Hydrus paged-content convention: a comic's files share one title: tag and each carries its own page:N. Files with the same value in this namespace stack into one cell, ordered inside by their numeric page: tag. Clear to disable grouping.">Group by namespace</label>
+                <input id="br-group" class="form-control form-control-sm font-monospace" placeholder="title"
                        value="@Opt.Default.BrowseGroupNamespace" @onchange="ChangeGroupNamespace" />
             </div>
         </div>
 
-        <details class="mt-2">
-            <summary class="small text-secondary" style="cursor:pointer;">hyshare sharing</summary>
-            <div class="row g-2 mt-1">
-                <div class="col-md-4">
-                    <label class="form-label small fw-bold" for="br-hyshare-url">hyshare base URL</label>
-                    <input id="br-hyshare-url" class="form-control form-control-sm" placeholder="https://share.example.com"
-                           value="@Opt.Default.BrowseHyshareBaseUrl" @onchange="@(e => SaveString(v => Opt.Default.BrowseHyshareBaseUrl = v, e))" />
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label small fw-bold" for="br-hyshare-prefix">Share tag prefix</label>
-                    <input id="br-hyshare-prefix" class="form-control form-control-sm font-monospace"
-                           value="@Opt.Default.BrowseHysharePrefix" @onchange="@(e => SaveString(v => Opt.Default.BrowseHysharePrefix = v, e))" />
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label small fw-bold" for="br-hyshare-service">Share tag service (the one hyshare reads)</label>
-                    <select id="br-hyshare-service" class="form-select form-select-sm"
-                            value="@Opt.Default.BrowseHyshareTagServiceKey" @onchange="@(e => SaveString(v => Opt.Default.BrowseHyshareTagServiceKey = v, e))">
-                        <option value="">— pick a service —</option>
-                        @foreach (var svc in writableTagServices)
-                        {
-                            <option value="@svc.Value">@svc.Key</option>
-                        }
-                    </select>
-                </div>
-                <div class="col-md-3">
-                    <div class="form-text mt-4">Select files in the grid, then share them as a gallery. Single-file links are in the viewer.</div>
-                </div>
-            </div>
-        </details>
     </div>
 </div>
 
@@ -152,6 +123,7 @@
                 <input class="form-control form-control-sm font-monospace" style="max-width:22rem;" readonly value="@shareResultUrl" />
                 <button class="btn btn-sm btn-outline-secondary" @onclick="() => CopyToClipboard(shareResultUrl)">Copy</button>
             }
+            <button class="btn btn-sm btn-outline-primary" @onclick="OpenTagEditorForSelection">Manage tags</button>
             <button class="btn btn-sm btn-outline-secondary ms-auto" @onclick="() => Br.ClearSelection()">Clear selection</button>
         </div>
     </div>
@@ -187,7 +159,8 @@
         @foreach (var group in Br.PageGroups)
         {
             var g = group;
-            <div class="browse-cell @(Br.IsGroupSelected(g) ? "selected" : "")" title="@CellTitle(g)">
+            <div class="browse-cell @(Br.IsGroupSelected(g) ? "selected" : "")" title="@CellTitle(g)"
+                 @oncontextmenu="e => OpenContextMenu(e, g)" @oncontextmenu:preventDefault="true">
                 <img src="@($"img/browse/{g.Cover.FileId}")" alt="file @g.Cover.FileId" loading="lazy"
                      @onclick="() => OpenViewer(g)" />
                 <span class="browse-check" @onclick="() => Br.ToggleGroupSelected(g)"
@@ -266,6 +239,7 @@ else if (!Br.IsSearching)
                     {
                         <button class="btn btn-sm btn-outline-secondary py-0" @onclick="() => Br.UnarchiveAsync(cur)">Back to inbox</button>
                     }
+                    <button class="btn btn-sm btn-outline-primary py-0" @onclick="() => OpenTagEditor(new List<BrowseService.BrowseItem> { cur })">Edit tags</button>
                     <a class="btn btn-sm btn-outline-secondary py-0" href="@($"file/browse/{cur.FileId}")" target="_blank">Open raw</a>
                     @if (BrowseService.HyshareViewUrl(cur) is { } shareUrl)
                     {
@@ -303,6 +277,98 @@ else if (!Br.IsSearching)
                     </div>
                 }
             }
+        </div>
+    </div>
+}
+
+@* ---------- Context menu ---------- *@
+@if (ctxGroup is { } menu)
+{
+    <div class="browse-ctx-backdrop" @onclick="CloseContextMenu"
+         @oncontextmenu="CloseContextMenu" @oncontextmenu:preventDefault="true"></div>
+    <div class="browse-ctx list-group shadow" style="@CtxStyle">
+        <button class="list-group-item list-group-item-action py-1" @onclick="() => CtxAction(() => OpenViewer(menu))">
+            View@(menu.IsStack ? $" ({menu.Files.Count})" : "")
+        </button>
+        <button class="list-group-item list-group-item-action py-1" @onclick="() => CtxAction(() => Br.ToggleGroupSelected(menu))">
+            @(Br.IsGroupSelected(menu) ? "Deselect" : "Select")
+        </button>
+        <button class="list-group-item list-group-item-action py-1" @onclick="() => CtxAction(() => OpenTagEditor(menu.Files.ToList()))">
+            Manage tags…
+        </button>
+        @if (menu.Files.Any(f => f.IsInbox))
+        {
+            <button class="list-group-item list-group-item-action py-1" @onclick="() => CtxActionAsync(() => ArchiveAll(menu))">
+                Archive@(menu.IsStack ? $" ({menu.Files.Count(f => f.IsInbox)})" : "")
+            </button>
+        }
+        @if (menu.Files.Any(f => !f.IsInbox))
+        {
+            <button class="list-group-item list-group-item-action py-1" @onclick="() => CtxActionAsync(() => UnarchiveAll(menu))">
+                Back to inbox@(menu.IsStack ? $" ({menu.Files.Count(f => !f.IsInbox)})" : "")
+            </button>
+        }
+        @if (!menu.IsStack && BrowseService.HyshareViewUrl(menu.Cover) is { } ctxShareUrl)
+        {
+            <button class="list-group-item list-group-item-action py-1" @onclick="() => CtxActionAsync(() => CopyToClipboard(ctxShareUrl))">
+                Copy hyshare link
+            </button>
+        }
+        @if (!menu.IsStack)
+        {
+            <a class="list-group-item list-group-item-action py-1" href="@($"file/browse/{menu.Cover.FileId}")" target="_blank" @onclick="CloseContextMenu">
+                Open raw
+            </a>
+        }
+    </div>
+}
+
+@* ---------- Manage tags dialog ---------- *@
+@if (tagTargets is { Count: > 0 })
+{
+    <div class="browse-modal-backdrop" @onclick="CloseTagEditor">
+        <div class="card browse-modal" @onclick:stopPropagation="true">
+            <div class="card-header d-flex align-items-center">
+                <span>Manage tags — @(tagTargets.Count == 1 ? $"file {tagTargets[0].FileId}" : $"{tagTargets.Count} files")</span>
+                <button class="btn btn-sm btn-outline-secondary py-0 ms-auto" @onclick="CloseTagEditor">✕</button>
+            </div>
+            <div class="card-body" style="overflow-y:auto;">
+                <div class="d-flex gap-2 mb-2">
+                    <input class="form-control form-control-sm font-monospace" placeholder="new tags, comma-separated (e.g. title:my comic, page:1)"
+                           @bind="newTagsText" @bind:event="oninput" @onkeydown="TagInputKeyDown" />
+                    <select class="form-select form-select-sm" style="max-width:12rem;"
+                            value="@Opt.Default.BrowseTagEditServiceKey" @onchange="@(e => SaveString(v => Opt.Default.BrowseTagEditServiceKey = v, e))">
+                        <option value="">— tag service —</option>
+                        @foreach (var svc in writableTagServices)
+                        {
+                            <option value="@svc.Value">@svc.Key</option>
+                        }
+                    </select>
+                    <button class="btn btn-sm btn-success flex-shrink-0" @onclick="AddTags"
+                            disabled="@(isTagBusy || string.IsNullOrWhiteSpace(newTagsText))">
+                        @(isTagBusy ? "…" : "Add")
+                    </button>
+                </div>
+
+                @if (Br.LastError != null)
+                {
+                    <div class="small text-warning mb-2" style="white-space:pre-line;">@Br.LastError</div>
+                }
+
+                <div class="small text-secondary mb-1">
+                    Current tags@(tagTargets.Count > 1 ? " (×n = on n of the files)" : "") — ✕ removes from local tag services:
+                </div>
+                <div class="d-flex flex-wrap gap-1">
+                    @foreach (var entry in TagCounts())
+                    {
+                        var t = entry.Key;
+                        <span class="badge bg-dark browse-tag-editable">
+                            @t@(tagTargets.Count > 1 && entry.Value < tagTargets.Count ? $" ×{entry.Value}" : "")
+                            <span class="browse-tag-x" title="Remove" @onclick="() => RemoveTag(t)">✕</span>
+                        </span>
+                    }
+                </div>
+            </div>
         </div>
     </div>
 }
@@ -447,6 +513,53 @@ else if (!Br.IsSearching)
     .browse-tag:hover {
         background: var(--bs-primary, #0d6efd) !important;
     }
+
+    .browse-ctx-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 1060;
+    }
+
+    .browse-ctx {
+        position: fixed;
+        z-index: 1061;
+        min-width: 12rem;
+        font-size: 0.85rem;
+    }
+
+    .browse-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 1070;
+        background: rgba(0, 0, 0, 0.6);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .browse-modal {
+        width: min(44rem, 94vw);
+        max-height: 84vh;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .browse-tag-editable {
+        font-weight: 400;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+    }
+
+    .browse-tag-x {
+        cursor: pointer;
+        opacity: 0.6;
+    }
+
+    .browse-tag-x:hover {
+        opacity: 1;
+        color: #ff6b6b;
+    }
 </style>
 
 @code {
@@ -552,6 +665,123 @@ else if (!Br.IsSearching)
         copiedFlash = null;
         Br.OpenViewer(g);
         viewerNeedsFocus = true;
+    }
+
+    /* ----- context menu ----- */
+
+    private BrowseService.BrowseGroup? ctxGroup;
+    private double ctxX, ctxY;
+
+    // min() keeps the menu inside the viewport near the edges.
+    private string CtxStyle =>
+        $"left: min({ctxX.ToString(System.Globalization.CultureInfo.InvariantCulture)}px, calc(100vw - 14rem));"
+        + $" top: min({ctxY.ToString(System.Globalization.CultureInfo.InvariantCulture)}px, calc(100vh - 20rem));";
+
+    private void OpenContextMenu(MouseEventArgs e, BrowseService.BrowseGroup g)
+    {
+        ctxGroup = g;
+        ctxX = e.ClientX;
+        ctxY = e.ClientY;
+    }
+
+    private void CloseContextMenu() => ctxGroup = null;
+
+    private void CtxAction(Action action)
+    {
+        ctxGroup = null;
+        action();
+    }
+
+    private async Task CtxActionAsync(Func<Task> action)
+    {
+        ctxGroup = null;
+        await action();
+    }
+
+    private async Task ArchiveAll(BrowseService.BrowseGroup g)
+    {
+        foreach (var f in g.Files.Where(f => f.IsInbox).ToList())
+        {
+            await Br.ArchiveAsync(f);
+        }
+    }
+
+    private async Task UnarchiveAll(BrowseService.BrowseGroup g)
+    {
+        foreach (var f in g.Files.Where(f => !f.IsInbox).ToList())
+        {
+            await Br.UnarchiveAsync(f);
+        }
+    }
+
+    /* ----- manage tags dialog ----- */
+
+    private List<BrowseService.BrowseItem>? tagTargets;
+    private string newTagsText = "";
+    private bool isTagBusy;
+
+    private void OpenTagEditor(List<BrowseService.BrowseItem> targets)
+    {
+        tagTargets = targets;
+        newTagsText = "";
+    }
+
+    private void OpenTagEditorForSelection() =>
+        OpenTagEditor(Br.Items.Where(i => Br.Selected.Contains(i.FileId)).ToList());
+
+    private void CloseTagEditor() => tagTargets = null;
+
+    /// <summary>Union of the targets' current tags with how many targets carry each.</summary>
+    private IEnumerable<KeyValuePair<string, int>> TagCounts()
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var item in tagTargets!)
+        {
+            foreach (var tag in item.AllTags)
+            {
+                counts[tag] = counts.TryGetValue(tag, out int n) ? n + 1 : 1;
+            }
+        }
+
+        return counts.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private async Task AddTags()
+    {
+        if (tagTargets is null || isTagBusy)
+        {
+            return;
+        }
+
+        isTagBusy = true;
+
+        if (await Br.AddTagsAsync(tagTargets, newTagsText, Opt.Default.BrowseTagEditServiceKey))
+        {
+            newTagsText = "";
+        }
+
+        isTagBusy = false;
+    }
+
+    private async Task RemoveTag(string tag)
+    {
+        if (tagTargets is null || isTagBusy)
+        {
+            return;
+        }
+
+        isTagBusy = true;
+        await Br.RemoveTagAsync(tagTargets, tag);
+        isTagBusy = false;
+    }
+
+    private async Task TagInputKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await AddTags();
+        }
     }
 
     private void InsertPredicate(ChangeEventArgs e)

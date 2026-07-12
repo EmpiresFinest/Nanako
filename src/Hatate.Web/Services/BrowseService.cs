@@ -75,6 +75,29 @@ namespace Hatate.Web.Services
 				}
 			}
 
+			/// <summary>Overwrite this item's data with freshly fetched metadata, keeping the object identity.</summary>
+			public void ReplaceFrom(BrowseItem fresh)
+			{
+				this.Hash = fresh.Hash;
+				this.Mime = fresh.Mime;
+				this.Width = fresh.Width;
+				this.Height = fresh.Height;
+				this.SizeBytes = fresh.SizeBytes;
+				this.DurationMs = fresh.DurationMs;
+				this.HasAudio = fresh.HasAudio;
+				this.IsInbox = fresh.IsInbox;
+				this.IsTrashed = fresh.IsTrashed;
+				this.TimeModified = fresh.TimeModified;
+				this.TimeImported = fresh.TimeImported;
+
+				this.KnownUrls.Clear();
+				this.KnownUrls.AddRange(fresh.KnownUrls);
+				this.TagsByService.Clear();
+				this.TagsByService.AddRange(fresh.TagsByService);
+				this.AllTags.Clear();
+				this.AllTags.AddRange(fresh.AllTags);
+			}
+
 			public string PrettySize
 			{
 				get
@@ -494,6 +517,126 @@ namespace Hatate.Web.Services
 
 		/*
 		============================================
+		Tag editing
+		============================================
+		*/
+
+		/// <summary>
+		/// Add the given comma/newline-separated tags to every target on the chosen
+		/// tag service, then refresh the targets' metadata. False with LastError on
+		/// any failure.
+		/// </summary>
+		public async Task<bool> AddTagsAsync(IReadOnlyList<BrowseItem> targets, string tagsText, string serviceKey)
+		{
+			var tags = SplitTags(tagsText);
+
+			if (targets == null || targets.Count == 0 || tags.Count == 0) {
+				this.LastError = "No tags to add.";
+				this.Notify();
+				return false;
+			}
+
+			if (string.IsNullOrEmpty(serviceKey)) {
+				this.LastError = "Pick the tag service to write to.";
+				this.Notify();
+				return false;
+			}
+
+			int failures = 0;
+
+			foreach (BrowseItem item in targets) {
+				if (!await App.hydrusApi.AddTagsForFileToService(item.Hash, tags, serviceKey)) {
+					failures++;
+				}
+			}
+
+			if (failures > 0) {
+				this.LastError = failures + "/" + targets.Count + " file(s) could not be tagged. The API key may lack the 'edit file tags' permission.";
+			} else {
+				this.LastError = null;
+			}
+
+			await this.RefreshItemsAsync(targets);
+
+			return failures == 0;
+		}
+
+		/// <summary>
+		/// Remove one tag from every target (from every LOCAL tag service holding
+		/// it — repository tags need a petition and are not touched), then refresh
+		/// the targets' metadata.
+		/// </summary>
+		public async Task<bool> RemoveTagAsync(IReadOnlyList<BrowseItem> targets, string tag)
+		{
+			if (targets == null || targets.Count == 0 || string.IsNullOrWhiteSpace(tag)) {
+				return false;
+			}
+
+			int failures = 0;
+
+			foreach (BrowseItem item in targets) {
+				if (!await App.hydrusApi.RemoveTagFromLocalServices(item.Hash, tag)) {
+					failures++;
+				}
+			}
+
+			this.LastError = failures > 0
+				? "\"" + tag + "\" could not be removed from " + failures + "/" + targets.Count + " file(s)."
+				: null;
+
+			await this.RefreshItemsAsync(targets);
+
+			return failures == 0;
+		}
+
+		/// <summary>
+		/// Re-fetch metadata for the given items and update them IN PLACE (object
+		/// identity is preserved so the viewer / dialogs keep their references),
+		/// then regroup — a changed title: tag moves a file between stacks.
+		/// </summary>
+		public async Task RefreshItemsAsync(IEnumerable<BrowseItem> targets)
+		{
+			var byId = new Dictionary<string, BrowseItem>();
+
+			foreach (BrowseItem item in targets) {
+				byId[item.FileId] = item;
+			}
+
+			if (byId.Count == 0) {
+				return;
+			}
+
+			JArray ids = new JArray(byId.Keys.Select(id => long.Parse(id)));
+			JArray metas = await App.hydrusApi.GetFilesMetadata(ids);
+
+			if (metas != null) {
+				foreach (JToken token in metas) {
+					if (token is JObject o) {
+						BrowseItem fresh = this.ParseItem(o);
+
+						if (byId.TryGetValue(fresh.FileId, out BrowseItem existing)) {
+							existing.ReplaceFrom(fresh);
+						}
+					}
+				}
+			}
+
+			this.RebuildGroups();
+			this.Notify();
+		}
+
+		private static List<string> SplitTags(string tagsText)
+		{
+			return (tagsText ?? "")
+				.Split(new[] { ',', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+				.Select(t => t.Trim())
+				.Where(t => t.Length > 0)
+				.Distinct(StringComparer.OrdinalIgnoreCase)
+				.ToList();
+		}
+
+		/*
+		============================================
 		hyshare
 		============================================
 		*/
@@ -539,7 +682,7 @@ namespace Hatate.Web.Services
 			string serviceKey = (Options.Default.BrowseHyshareTagServiceKey ?? "").Trim();
 
 			if (serviceKey.Length == 0) {
-				this.LastError = "Pick the tag service hyshare reads its share tags from (usually \"my tags\").";
+				this.LastError = "Pick the share tag service under Settings → hyshare (usually \"my tags\").";
 				this.Notify();
 				return null;
 			}

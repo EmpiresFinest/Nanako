@@ -636,6 +636,51 @@
     </div>
 }
 
+@* ================= hyshare ================= *@
+@if (tab == "hyshare")
+{
+    <div class="card mb-3">
+        <div class="card-header">hyshare sharing <span class="text-secondary small">— used by the <a href="browse">Browse</a> tab</span></div>
+        <div class="card-body">
+            <p class="small text-secondary">
+                <a href="https://github.com/floogulinc/hyshare" target="_blank" rel="noreferrer">hyshare</a> serves
+                web galleries straight from Hydrus: files tagged <code>@(Cfg.S.BrowseHysharePrefix)name</code> appear at
+                <code>{base URL}/gallery/name</code>, and any file at <code>{base URL}/view/{hash}</code>. The Browse tab
+                uses these settings for its "Copy hyshare link" button and gallery sharing.
+            </p>
+            <div class="row g-3">
+                <div class="col-md-5">
+                    <label class="form-label">hyshare base URL</label>
+                    <input class="form-control" placeholder="https://share.example.com" @bind="Cfg.S.BrowseHyshareBaseUrl" />
+                    <div class="form-text">The public address your hyshare instance is reachable at, without a trailing slash.</div>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Share tag prefix</label>
+                    <input class="form-control font-monospace" @bind="Cfg.S.BrowseHysharePrefix" />
+                    <div class="form-text">Must match hyshare's <code>HYSHARE_SEARCH_PREFIX</code> (default <code>hyshare:</code>).</div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Share tag service</label>
+                    <select class="form-select" @bind="Cfg.S.BrowseHyshareTagServiceKey">
+                        <option value="">(select a tag service)</option>
+                        @foreach (var svc in Cfg.TagServices)
+                        {
+                            <option value="@svc.Key">@svc.Name</option>
+                        }
+                    </select>
+                    <div class="form-text">
+                        Where gallery share tags are written — the service hyshare searches (usually "my tags").
+                        @if (Cfg.TagServices.Count == 0)
+                        {
+                            <text>Press <strong>Test connection</strong> on the Connection tab to load the list.</text>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 <div class="d-flex align-items-center gap-2 mb-5">
     <button class="btn btn-primary" @onclick="SaveAll">Save settings</button>
     @if (!string.IsNullOrEmpty(Cfg.StatusMessage))
@@ -655,6 +700,7 @@
         ("tagging", "Tagging"),
         ("automation", "Automation"),
         ("ai", "AI tagging"),
+        ("hyshare", "hyshare"),
     };
 
     private const string WhitelistPlaceholder = "character:*\ncreator:*\nseries:*";

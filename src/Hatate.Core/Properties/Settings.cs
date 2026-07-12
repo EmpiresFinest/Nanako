@@ -329,10 +329,15 @@ namespace Hatate.Properties
 		public int BrowseMaxResults { get; set; } = 2000;  // ids kept from a search
 		public int BrowsePageSize { get; set; } = 100;     // thumbnails per grid page
 
-		// Group results whose tags share a value in this namespace (e.g. "pages" or
-		// "title") into a single stack; within a stack files order by their numeric
-		// "page:" tag. Empty = no grouping.
-		public string BrowseGroupNamespace { get; set; } = "";
+		// Group results whose tags share a value in this namespace into a single
+		// stack; within a stack files order by their numeric "page:" tag. Hydrus
+		// paged content convention: every file of a comic carries the same
+		// "title:..." tag plus its own "page:N", so the default groups by title.
+		// Empty = no grouping.
+		public string BrowseGroupNamespace { get; set; } = "title";
+
+		// Tag service the Browse tab's "manage tags" dialog writes new tags to.
+		public string BrowseTagEditServiceKey { get; set; } = "";
 
 		// hyshare integration (https://github.com/floogulinc/hyshare): base URL of the
 		// user's hyshare instance (e.g. "https://share.example.com"), the share-tag
