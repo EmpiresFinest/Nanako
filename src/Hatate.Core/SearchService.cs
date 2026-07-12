@@ -410,8 +410,13 @@ namespace Hatate
 			}
 
 			if (sauceNao.RateLimited) {
-				// Short-term throttle: flag this file for retry but keep going.
+				// Short-term throttle or a transient non-JSON response: flag this file
+				// for retry but keep going. Surface the engine's own detail in the log.
 				result.RateLimited = true;
+
+				if (this.lastEngineError == null && sauceNao.LastError != null) {
+					this.lastEngineError = sauceNao.LastError;
+				}
 
 				return;
 			}

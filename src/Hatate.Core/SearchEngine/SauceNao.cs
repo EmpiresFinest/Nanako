@@ -17,6 +17,7 @@ namespace Hatate
 		private string uploadedImageUrl = null;
 		private bool dailyLimitExceeded = false;
 		private bool rateLimited = false;
+		private string lastError = null;
 
 		// Tag namespaces
 		private TagNamespace titleTagNamespace = App.tagNamespaces.Title;
@@ -53,6 +54,21 @@ namespace Hatate
 			string response = await this.SearchImage(filePath, useJsonApi);
 
 			if (useJsonApi) {
+				string trimmed = response != null ? response.TrimStart() : "";
+
+				// SauceNAO sometimes answers with an HTML page (maintenance, overload,
+				// gateway errors) even when JSON was requested; parsing it as JSON throws
+				// "Unexpected character '<'". Treat it as a transient failure so the file
+				// is retried later instead of being logged as a hard error.
+				if (!trimmed.StartsWith("{")) {
+					this.rateLimited = true;
+					this.lastError = trimmed.Length == 0
+						? "SauceNAO returned an empty response - will retry later"
+						: "SauceNAO returned an HTML page instead of JSON (server busy or maintenance) - will retry later";
+
+					return;
+				}
+
 				this.ParseJsonResponse(response);
 			} else {
 				this.ParseResponseHtml(response);
@@ -609,6 +625,15 @@ namespace Hatate
 		public bool RateLimited
 		{
 			get { return this.rateLimited; }
+		}
+
+		/// <summary>
+		/// Human-readable detail for a transient failure (e.g. an HTML page came back
+		/// instead of JSON), for the search log. Null when nothing went wrong.
+		/// </summary>
+		public string LastError
+		{
+			get { return this.lastError; }
 		}
 
 		#endregion Accessor
