@@ -18,7 +18,12 @@ public sealed class VisionLog
         /// <summary>Full raw model output (untrimmed of the TAGS: line). Null on error.</summary>
         public string? Response { get; init; }
 
+        /// <summary>finish_reason from the API; "length" = truncated at max_tokens.</summary>
+        public string? FinishReason { get; init; }
+
         public string? Error { get; init; }
+
+        public bool IsTruncated => string.Equals(this.FinishReason, "length", StringComparison.OrdinalIgnoreCase);
 
         public bool IsError => this.Error != null;
     }

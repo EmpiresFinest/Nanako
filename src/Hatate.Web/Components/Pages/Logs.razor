@@ -94,6 +94,10 @@ else
                         {
                             <span class="badge bg-dark">@t.TotalSeconds.ToString("0.#")s</span>
                         }
+                        @if (e.IsTruncated)
+                        {
+                            <span class="badge bg-warning text-dark" title="The response hit the max-token limit (finish_reason 'length') — raise Max tokens or lower Reasoning effort on the Vision tab.">truncated</span>
+                        }
                         @if (e.IsError)
                         {
                             <span class="badge bg-danger">error</span>

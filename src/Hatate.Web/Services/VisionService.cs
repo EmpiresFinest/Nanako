@@ -47,6 +47,9 @@ namespace Hatate.Web.Services
 			public bool TagsSent { get; set; }
 			public TimeSpan? Elapsed { get; set; }
 
+			/// <summary>The response hit the max-token limit (finish_reason "length") and is cut off.</summary>
+			public bool Truncated { get; set; }
+
 			public bool HasResponse => !string.IsNullOrEmpty(this.Response) || !string.IsNullOrEmpty(this.TagsText);
 		}
 
@@ -258,6 +261,7 @@ namespace Hatate.Web.Services
 
 			item.IsAnalyzing = true;
 			item.Error = null;
+			item.Truncated = false;
 			this.Notify();
 
 			var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -270,7 +274,7 @@ namespace Hatate.Web.Services
 					return;
 				}
 
-				string content = await this.ChatCompletionAsync(image, ct);
+				(string content, string finishReason) = await this.ChatCompletionAsync(image, ct);
 
 				// Full raw output (before the TAGS: line is parsed out) goes to the
 				// Vision log so the exact model response can be inspected later.
@@ -279,6 +283,7 @@ namespace Hatate.Web.Services
 					Model = (Options.Default.VisionModel ?? "").Trim(),
 					Elapsed = watch.Elapsed,
 					Response = content,
+					FinishReason = finishReason,
 				});
 
 				ParseResponse(content, out string body, out string tagsText);
@@ -286,6 +291,12 @@ namespace Hatate.Web.Services
 				item.TagsText = tagsText;
 				item.TagsSent = false;
 				item.Elapsed = watch.Elapsed;
+
+				// finish_reason "length" = the output was chopped at max_tokens.
+				// Reasoning models (Gemini, o-series...) burn hidden thinking tokens
+				// from the same budget, so this can hit long before the visible text
+				// approaches the limit — and usually eats the trailing TAGS: line.
+				item.Truncated = string.Equals(finishReason, "length", StringComparison.OrdinalIgnoreCase);
 			} catch (OperationCanceledException) {
 				item.Error = "Cancelled.";
 			} catch (Exception ex) {
@@ -556,10 +567,11 @@ namespace Hatate.Web.Services
 		/// <summary>
 		/// POST /v1/chat/completions with the prompt and the image as a base64 data
 		/// URL, per the OpenAI vision message format every local server mimics.
-		/// Returns the assistant message content; throws with a readable message on
-		/// HTTP or protocol errors.
+		/// Returns the assistant message content and the finish_reason ("length" =
+		/// truncated at max_tokens); throws with a readable message on HTTP or
+		/// protocol errors.
 		/// </summary>
-		private async Task<string> ChatCompletionAsync(byte[] imageBytes, CancellationToken ct)
+		private async Task<(string Content, string FinishReason)> ChatCompletionAsync(byte[] imageBytes, CancellationToken ct)
 		{
 			string endpoint = NormalizedEndpoint();
 
@@ -606,6 +618,18 @@ namespace Hatate.Web.Services
 				["messages"] = messages,
 			};
 
+			// Cap hidden thinking on reasoning models (OpenRouter's "reasoning"
+			// field; unknown fields are ignored by LM Studio/Ollama, and omitted
+			// entirely on the default setting). Thinking tokens share the
+			// max_tokens budget, so an uncapped Gemini can truncate the output.
+			string effort = (Options.Default.VisionReasoningEffort ?? "").Trim();
+
+			if (effort.Length > 0) {
+				payload["reasoning"] = effort == "none"
+					? new JObject { ["enabled"] = false }
+					: new JObject { ["effort"] = effort };
+			}
+
 			using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, endpoint + "/chat/completions")) {
 				this.AddAuth(request);
 				request.Content = new StringContent(payload.ToString(Newtonsoft.Json.Formatting.None), Encoding.UTF8, "application/json");
@@ -619,12 +643,16 @@ namespace Hatate.Web.Services
 
 					JObject parsed = JObject.Parse(body);
 					string content = (string)parsed.SelectToken("choices[0].message.content");
+					string finishReason = (string)parsed.SelectToken("choices[0].finish_reason") ?? "";
 
 					if (string.IsNullOrWhiteSpace(content)) {
-						throw new InvalidOperationException("The model returned an empty response.");
+						throw new InvalidOperationException(
+							string.Equals(finishReason, "length", StringComparison.OrdinalIgnoreCase)
+								? "Hit the max-token limit before producing any visible output — a reasoning model spent the whole budget thinking. Raise Max tokens or lower Reasoning effort."
+								: "The model returned an empty response.");
 					}
 
-					return content.Trim();
+					return (content.Trim(), finishReason);
 				}
 			}
 		}

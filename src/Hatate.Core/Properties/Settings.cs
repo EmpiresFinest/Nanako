@@ -281,9 +281,17 @@ namespace Hatate.Properties
 			public string Prompt { get; set; } = "";
 		}
 
-		// Generation parameters for /chat/completions.
-		public int VisionMaxTokens { get; set; } = 600;
+		// Generation parameters for /chat/completions. Note max_tokens is the TOTAL
+		// budget: on reasoning models (Gemini, o-series...) hidden thinking tokens
+		// come out of it too, so it needs generous headroom or the visible output
+		// gets truncated (finish_reason "length").
+		public int VisionMaxTokens { get; set; } = 2000;
 		public double VisionTemperature { get; set; } = 0.2;
+
+		// Reasoning cap for thinking models, sent as OpenRouter's "reasoning" field.
+		// "" = don't send (model default), "none" = disable thinking, or an effort
+		// level: "low" / "medium" / "high". Non-OpenRouter servers ignore the field.
+		public string VisionReasoningEffort { get; set; } = "";
 
 		// Largest edge (px) images are downscaled to before being base64'd into the
 		// request. VLMs resize internally anyway; this keeps payloads small.

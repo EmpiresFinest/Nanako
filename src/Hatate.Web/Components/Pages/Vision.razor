@@ -65,8 +65,9 @@
         <div class="row g-3 mt-1">
             <div class="col-md-2">
                 <label class="form-label small fw-bold" for="vis-maxtok">Max tokens</label>
-                <input id="vis-maxtok" type="number" min="50" max="8000" class="form-control form-control-sm"
-                       value="@Opt.Default.VisionMaxTokens" @onchange="@(e => SaveInt(v => Opt.Default.VisionMaxTokens = v, e, 600))" />
+                <input id="vis-maxtok" type="number" min="50" max="32000" class="form-control form-control-sm"
+                       title="Total budget — on reasoning models the hidden thinking tokens come out of this too, so leave generous headroom"
+                       value="@Opt.Default.VisionMaxTokens" @onchange="@(e => SaveInt(v => Opt.Default.VisionMaxTokens = v, e, 2000))" />
             </div>
             <div class="col-md-2">
                 <label class="form-label small fw-bold" for="vis-temp">Temperature</label>
@@ -118,6 +119,18 @@
                            disabled="@(!Opt.Default.VisionAddMarkerTag)" />
                 </div>
                 <div class="form-text">When checked, <strong>Send tags</strong> also stamps this tag on the file — same idea as the AI tagger's <code>ai_tagged</code> marker.</div>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-bold" for="vis-reasoning">Reasoning effort</label>
+                <select id="vis-reasoning" class="form-select form-select-sm"
+                        value="@Opt.Default.VisionReasoningEffort" @onchange="@(e => SaveString(v => Opt.Default.VisionReasoningEffort = v, e))">
+                    <option value="">— model default —</option>
+                    <option value="none">off (no thinking)</option>
+                    <option value="low">low</option>
+                    <option value="medium">medium</option>
+                    <option value="high">high</option>
+                </select>
+                <div class="form-text">Thinking models (Gemini, o-series…) burn hidden reasoning tokens from the same Max tokens budget — cap it here. Sent as OpenRouter's <code>reasoning</code> field; other servers ignore it.</div>
             </div>
         </div>
     </div>
@@ -278,6 +291,11 @@
                                     else if (item.HasResponse)
                                     {
                                         <span class="badge bg-success">done@(item.Elapsed is { } t ? $" · {t.TotalSeconds:0.#}s" : "")</span>
+                                        @if (item.Truncated)
+                                        {
+                                            <span class="badge bg-warning text-dark"
+                                                  title="The response hit the Max tokens limit (finish_reason 'length') — usually cutting off the TAGS: line. Reasoning models spend hidden thinking tokens from the same budget: raise Max tokens or lower Reasoning effort.">cut off at max tokens</span>
+                                        }
                                     }
                                     <button class="btn btn-sm btn-outline-primary ms-auto py-0" @onclick="() => Analyze(item)"
                                             disabled="@(item.IsAnalyzing || Vis.IsBatchRunning)">
