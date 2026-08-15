@@ -584,6 +584,21 @@
                     <input class="form-control form-control-sm" @bind="Cfg.S.AiMarkerTag" disabled="@(!Cfg.S.AiAddMarkerTag)" placeholder="ai_tagged" />
                     <div class="form-text">Written to the same service, so you can find everything the AI tagged.</div>
                 </div>
+                <div class="col-12">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" role="switch" id="airmnotfound" @bind="Cfg.S.AiRemoveNotfoundTag" />
+                        <label class="form-check-label" for="airmnotfound">
+                            Remove the "<code>@Cfg.S.NotfoundTag</code>" tag when the AI tagger successfully tags a file
+                        </label>
+                    </div>
+                    <div class="form-text">
+                        The booru lookup failed, but the local model identified the file — so the not-found marker is stale.
+                        Cleared from every <strong>local</strong> tag service holding it (repository tags need a petition), the
+                        same way <code>@Cfg.S.ProcessingTag</code> is cleared. Applies to manual dashboard sends and the
+                        automated sweep alike. Files the model yields <em>no</em> tags for keep the tag; they're skipped on later
+                        passes via the marker tag, not this one.
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -607,6 +622,10 @@
                 The AI marker tag <code>@Cfg.S.AiMarkerTag</code> is stamped on every swept file so nothing is reprocessed
                 (rate-limited searches never trigger AI — a curated booru match may still exist). Batch size per pass is
                 the Monitor batch size. Manual AI tagging on the dashboard works regardless of this switch.
+                @if (Cfg.S.AiRemoveNotfoundTag)
+                {
+                    <text> Successfully tagged files also lose their <code>@Cfg.S.NotfoundTag</code> tag.</text>
+                }
             </div>
         </div>
     </div>

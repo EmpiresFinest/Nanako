@@ -144,7 +144,8 @@ namespace Hatate.Web.Services
 		/// <summary>
 		/// Write the given AI tags to the configured ai_tags service (plus the optional
 		/// marker tag). Returns false if no service is configured, the file has no hash,
-		/// or there is nothing to write.
+		/// or there is nothing to write. On success the now-stale "not found" tag is
+		/// cleared when <c>AiRemoveNotfoundTag</c> is on.
 		/// </summary>
 		public async Task<bool> SendAsync(Result result, IEnumerable<PredictedTag> tags, CancellationToken ct = default)
 		{
@@ -159,6 +160,10 @@ namespace Hatate.Web.Services
 				.Distinct()
 				.ToList();
 
+			// Count BEFORE the marker is appended: a marker-only write means the model
+			// yielded nothing, so the file is still unidentified and keeps its not-found tag.
+			int predictedCount = tagStrings.Count;
+
 			// Marker tag goes to the same ai_tags service so all feature output is grouped.
 			if (Options.Default.AiAddMarkerTag && !string.IsNullOrWhiteSpace(Options.Default.AiMarkerTag)) {
 				string marker = Options.Default.AiMarkerTag.Trim();
@@ -171,7 +176,36 @@ namespace Hatate.Web.Services
 				return false;
 			}
 
-			return await App.hydrusApi.AddTagsForFileToService(result.Local.Hash, tagStrings, serviceKey);
+			if (!await App.hydrusApi.AddTagsForFileToService(result.Local.Hash, tagStrings, serviceKey)) {
+				return false;
+			}
+
+			if (predictedCount > 0) {
+				await this.RemoveNotfoundTagAsync(result.Local.Hash);
+			}
+
+			return true;
+		}
+
+		/// <summary>
+		/// Drop the "not found" tag from a file the AI tagger has just identified —
+		/// opt-in via <c>AiRemoveNotfoundTag</c>, mirroring <c>RemoveProcessingTag</c>
+		/// for the queue marker. Only touches LOCAL tag services (repository tags
+		/// would need a petition). Returns true when the tag was actually removed.
+		/// </summary>
+		public async Task<bool> RemoveNotfoundTagAsync(string fileHash)
+		{
+			if (!Options.Default.AiRemoveNotfoundTag || string.IsNullOrEmpty(fileHash)) {
+				return false;
+			}
+
+			string tag = (Options.Default.NotfoundTag ?? string.Empty).Trim();
+
+			if (tag.Length == 0) {
+				return false;
+			}
+
+			return await App.hydrusApi.RemoveTagFromLocalServices(fileHash, tag);
 		}
 
 		/// <summary>
@@ -210,7 +244,9 @@ namespace Hatate.Web.Services
 		/// covers a pre-existing backlog AND any file the user tags "hatate:not found" by hand
 		/// in Hydrus — not just files that became not-found in this pass. The AI marker tag is
 		/// the durable "already processed" sentinel: it is stamped on every swept file (even
-		/// when the model yields zero surviving tags), so nothing is ever reprocessed. Not
+		/// when the model yields zero surviving tags), so nothing is ever reprocessed — which
+		/// is also why clearing the not-found tag on success (<c>AiRemoveNotfoundTag</c>) is
+		/// safe: the marker, not the not-found tag, is what prevents a second pass. Not
 		/// restricted to the inbox. Honors <paramref name="dry"/> (reports, writes nothing).
 		/// </summary>
 		public async Task<NotFoundSweepResult> SweepNotFoundAsync(int batch, bool dry, Action<string> log = null, CancellationToken ct = default)
@@ -289,7 +325,12 @@ namespace Hatate.Web.Services
 
 					if (ok) {
 						outcome.TagsWritten += predicted.Count;
-						log?.Invoke($"AI-tagged {predicted.Count} tag(s) → ai_tags (not-found file {meta.FileId}).");
+
+						// SendAsync already cleared the now-stale not-found tag when the
+						// option is on; say so, since the file leaves the sweep's query.
+						string cleared = Options.Default.AiRemoveNotfoundTag ? $" (cleared \"{notFound}\")" : string.Empty;
+
+						log?.Invoke($"AI-tagged {predicted.Count} tag(s) → ai_tags (not-found file {meta.FileId}){cleared}.");
 					}
 				} catch (Exception ex) {
 					log?.Invoke("AI sweep error on file " + meta.FileId + ": " + ex.Message);

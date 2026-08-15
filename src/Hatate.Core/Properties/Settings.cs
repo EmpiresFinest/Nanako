@@ -240,6 +240,13 @@ namespace Hatate.Properties
 		public bool AiAddMarkerTag { get; set; } = false;
 		public string AiMarkerTag { get; set; } = "ai_tagged";
 
+		// When true, a file that the AI tagger successfully tags has the NotfoundTag
+		// removed from it (from every local service holding it): the lookup failed,
+		// but the file is identified now, so the not-found marker is stale. Mirrors
+		// RemoveProcessingTag for the queue marker. Only applies when at least one
+		// real tag was written — a marker-only write leaves the tag in place.
+		public bool AiRemoveNotfoundTag { get; set; } = false;
+
 		// Independent whitelist/ignoreds for AI tags (separate files + toggle from the
 		// main lookup flow). Same entry syntax: "namespace:*", "namespace:value", or
 		// bare "value". Files live in the config dir as ai_alloweds.txt / ai_ignoreds.txt.
