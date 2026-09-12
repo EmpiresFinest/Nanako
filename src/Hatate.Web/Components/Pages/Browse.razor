@@ -1,5 +1,7 @@
 @page "/browse"
 @inject BrowseService Br
+@inject FilterService Flt
+@inject NavigationManager Nav
 @inject IJSRuntime JS
 @implements IDisposable
 @using Hatate.Web.Services
@@ -7,7 +9,7 @@
 
 <PageTitle>Nanako · Browse</PageTitle>
 
-<h1 class="mb-1">Browse</h1>
+<h1 class="mb-1">Browse <HelpLink Page="browse" /></h1>
 <p class="text-secondary small mb-3">
     Search and view your Hydrus files. Plain tags, wildcards (<code>character:*</code>), negation (<code>-tag</code>),
     <code>a OR b</code> groups and <code>system:</code> predicates all work. Standalone — nothing here touches the tagging workflow.
@@ -147,6 +149,10 @@
         @if (Br.Groups.Count > 0)
         {
             <span class="ms-auto d-flex align-items-center gap-1">
+                <button class="btn btn-sm btn-outline-warning py-0" @onclick="OpenFilter" disabled="@Br.IsSearching"
+                        title="Triage these results in the archive/delete filter — only the selected files, if any are selected">
+                    Archive/delete filter@(Br.Selected.Count > 0 ? $" ({Br.Selected.Count})" : "")
+                </button>
                 <button class="btn btn-sm btn-outline-secondary py-0" @onclick="() => Br.SelectPage()">Select page</button>
                 <button class="btn btn-sm btn-outline-secondary py-0" disabled="@(Br.CurrentPage <= 1)" @onclick="() => Br.GoToPage(Br.CurrentPage - 1)">‹</button>
                 <span>page @Br.CurrentPage / @Br.PageCount</span>
@@ -665,6 +671,23 @@ else if (!Br.IsSearching)
         copiedFlash = null;
         Br.OpenViewer(g);
         viewerNeedsFocus = true;
+    }
+
+    // Hand the loaded results (or just the selection) to the archive/delete filter.
+    private async Task OpenFilter()
+    {
+        var files = Br.Selected.Count > 0
+            ? Br.Items.Where(i => Br.Selected.Contains(i.FileId)).ToList()
+            : Br.Items.ToList();
+
+        if (Flt.HasPendingWrites && !await JS.InvokeAsync<bool>("confirm",
+                "The archive/delete filter has uncommitted decisions. Start a new session and discard them?"))
+        {
+            return;
+        }
+
+        Flt.StartFromItems(files, Br.Selected.Count > 0 ? $"{files.Count} selected Browse file(s)" : "Browse results");
+        Nav.NavigateTo("filter");
     }
 
     /* ----- context menu ----- */

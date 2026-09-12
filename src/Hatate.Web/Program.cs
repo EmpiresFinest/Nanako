@@ -46,7 +46,13 @@ HApp.Init();
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+    .AddInteractiveServerComponents(circuit =>
+    {
+        // Keep a dropped connection's session alive for a while: a phone doing an
+        // archive/delete pass disconnects every time its screen locks, and unlocking
+        // should resume the page as it was rather than reload it.
+        circuit.DisconnectedCircuitRetentionPeriod = TimeSpan.FromMinutes(30);
+    });
 
 // One shared session for this single-user tool.
 builder.Services.AddSingleton<CaseTwoReconciler>();
@@ -65,6 +71,12 @@ builder.Services.AddSingleton<VisionService>();
 
 // Standalone Browse tab (Hydrus image browser state).
 builder.Services.AddSingleton<BrowseService>();
+
+// Standalone archive/delete filter (triage session; reuses Browse's metadata parsing).
+builder.Services.AddSingleton<FilterService>();
+
+// In-app Help (docs/*.md embedded in the assembly).
+builder.Services.AddSingleton<DocsService>();
 
 // Background inbox monitor (singleton + hosted service so the UI can read/drive it).
 builder.Services.AddSingleton<MonitorService>();
@@ -184,12 +196,68 @@ app.MapGet("/img/browse/{fileId:long}", async (long fileId) =>
     return Microsoft.AspNetCore.Http.Results.File(bytes, isPng ? "image/png" : "image/jpeg");
 });
 
-// Stream a file's FULL bytes for the Browse tab's viewer, proxying straight from
-// Hydrus with Range passthrough (no buffering) so large videos play and seek.
-app.MapGet("/file/browse/{fileId:long}", async (long fileId, HttpContext ctx) =>
+// Stream a file's FULL bytes for the Browse tab's viewer.
+app.MapGet("/file/browse/{fileId:long}", (long fileId, HttpContext ctx) =>
+    ProxyHydrusFileAsync(fileId.ToString(), ctx));
+
+// Media for the archive/delete filter. Still images larger than FilterPreviewMaxEdge
+// are served as a downscaled JPEG (a phone on Wi-Fi loads a 2048px JPEG far faster
+// than a 30 MB PNG), cacheable so the page's preload of the next card is reused.
+// Everything else — animations, small images, files outside the session — streams
+// the original, same as the Browse viewer.
+app.MapGet("/img/filter/{fileId:long}", async (long fileId, FilterService filter, HttpContext ctx) =>
 {
-    HttpResponseMessage? upstream = await HApp.hydrusApi.GetFileResponseAsync(
-        fileId.ToString(), ctx.Request.Headers.Range.ToString());
+    string id = fileId.ToString();
+    var item = filter.FindItem(id);
+    int edge = Options.Default.FilterPreviewMaxEdge;
+
+    if (item is not null && edge > 0 && FilterService.CanPreview(item) && (item.Width > edge || item.Height > edge))
+    {
+        byte[]? full = await HApp.hydrusApi.GetFileBytesAsync(id);
+
+        if (full is { Length: > 0 })
+        {
+            try
+            {
+                byte[] preview = ImageTools.DownscaleToJpeg(full, Math.Max(edge, 256), 85, FilterService.PreviewBackground);
+                ctx.Response.Headers.CacheControl = "private, max-age=3600";
+
+                return Microsoft.AspNetCore.Http.Results.File(preview, "image/jpeg");
+            }
+            catch
+            {
+                // Undecodable after all — fall through to the original file.
+            }
+        }
+    }
+
+    return await ProxyHydrusFileAsync(id, ctx);
+});
+
+app.MapRazorComponents<Hatate.Web.Components.App>()
+    .AddInteractiveServerRenderMode();
+
+app.Run();
+
+static string ContentTypeFor(string path)
+{
+    string ext = Path.GetExtension(path).ToLowerInvariant();
+    return ext switch
+    {
+        ".png" => "image/png",
+        ".gif" => "image/gif",
+        ".webp" => "image/webp",
+        ".bmp" => "image/bmp",
+        ".tiff" or ".tif" => "image/tiff",
+        _ => "image/jpeg",
+    };
+}
+
+// Stream a Hydrus file straight through, passing Range requests on (no buffering)
+// so large videos play and seek. Shared by the Browse viewer and the filter.
+static async Task<IResult> ProxyHydrusFileAsync(string fileId, HttpContext ctx)
+{
+    HttpResponseMessage? upstream = await HApp.hydrusApi.GetFileResponseAsync(fileId, ctx.Request.Headers.Range.ToString());
 
     if (upstream is null)
     {
@@ -215,23 +283,4 @@ app.MapGet("/file/browse/{fileId:long}", async (long fileId, HttpContext ctx) =>
     await upstream.Content.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);
 
     return Microsoft.AspNetCore.Http.Results.Empty;
-});
-
-app.MapRazorComponents<Hatate.Web.Components.App>()
-    .AddInteractiveServerRenderMode();
-
-app.Run();
-
-static string ContentTypeFor(string path)
-{
-    string ext = Path.GetExtension(path).ToLowerInvariant();
-    return ext switch
-    {
-        ".png" => "image/png",
-        ".gif" => "image/gif",
-        ".webp" => "image/webp",
-        ".bmp" => "image/bmp",
-        ".tiff" or ".tif" => "image/tiff",
-        _ => "image/jpeg",
-    };
 }

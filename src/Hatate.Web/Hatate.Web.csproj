@@ -4,6 +4,16 @@
     <ProjectReference Include="..\Hatate.Core\Hatate.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Markdig" Version="1.3.2" />
+  </ItemGroup>
+
+  <!-- In-app Help: the repo's docs/*.md are embedded, so the container needs no extra
+       files (the Dockerfile copies docs/ into the build context). -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\docs\*.md" LogicalName="docs/%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>

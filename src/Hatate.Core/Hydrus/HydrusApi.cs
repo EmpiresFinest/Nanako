@@ -629,6 +629,56 @@ namespace Hatate
 			return await this.PostRequestAsync("/add_files/unarchive_files", @"{""hash"": """ + fileHash + @"""}") != null;
 		}
 
+		/// <summary>Archive many files (batched requests). False if any batch failed.</summary>
+		public Task<bool> ArchiveFilesAsync(IEnumerable<string> fileHashes)
+		{
+			return this.PostHashBatchesAsync("/add_files/archive_files", fileHashes, null);
+		}
+
+		/// <summary>Put many files back into the inbox (batched). False if any batch failed.</summary>
+		public Task<bool> UnarchiveFilesAsync(IEnumerable<string> fileHashes)
+		{
+			return this.PostHashBatchesAsync("/add_files/unarchive_files", fileHashes, null);
+		}
+
+		/// <summary>
+		/// Delete files (batched). No file service is passed, so Hydrus moves them to the
+		/// trash from every local file domain — recoverable until the trash is emptied.
+		/// Needs the "import and delete files" permission. False if any batch failed.
+		/// </summary>
+		public Task<bool> DeleteFilesAsync(IEnumerable<string> fileHashes, string reason = null)
+		{
+			JObject extra = string.IsNullOrWhiteSpace(reason) ? null : new JObject { ["reason"] = reason.Trim() };
+
+			return this.PostHashBatchesAsync("/add_files/delete_files", fileHashes, extra);
+		}
+
+		/// <summary>Restore files from the trash to the local domains they were deleted from (batched).</summary>
+		public Task<bool> UndeleteFilesAsync(IEnumerable<string> fileHashes)
+		{
+			return this.PostHashBatchesAsync("/add_files/undelete_files", fileHashes, null);
+		}
+
+		/// <summary>POST {"hashes": [...]} (plus any extra fields) in batches of 256.</summary>
+		private async Task<bool> PostHashBatchesAsync(string route, IEnumerable<string> fileHashes, JObject extra)
+		{
+			List<string> hashes = (fileHashes ?? Enumerable.Empty<string>())
+				.Where(h => !string.IsNullOrEmpty(h))
+				.Distinct()
+				.ToList();
+
+			for (int offset = 0; offset < hashes.Count; offset += 256) {
+				JObject body = extra != null ? (JObject)extra.DeepClone() : new JObject();
+				body["hashes"] = new JArray(hashes.Skip(offset).Take(256));
+
+				if (await this.PostRequestAsync(route, body.ToString(Newtonsoft.Json.Formatting.None)) == null) {
+					return false;
+				}
+			}
+
+			return true;
+		}
+
 		/// <summary>
 		/// Associate a URL with a file.
 		/// </summary>

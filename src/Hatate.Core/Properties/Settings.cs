@@ -391,6 +391,29 @@ namespace Hatate.Properties
 
 		#endregion
 
+		#region Archive/delete filter (standalone swipe-to-triage tab)
+
+		// Last filter query (restored on revisit). Same syntax as Browse; the default
+		// triages the inbox, like Hydrus's own archive/delete filter.
+		public string FilterQuery { get; set; } = "system:inbox";
+		public string FilterFileServiceKey { get; set; } = "";
+		public int FilterSortType { get; set; } = 2;       // Hydrus enum: 2 = import time
+		public bool FilterSortAsc { get; set; } = false;   // newest first
+		public int FilterMaxFiles { get; set; } = 500;
+
+		// Decide a whole group (files sharing a BrowseGroupNamespace value, e.g. one
+		// title: comic) with a single swipe instead of page by page.
+		public bool FilterGroupStacks { get; set; } = true;
+
+		// Still images larger than this edge (px) are shown as a downscaled JPEG, which
+		// loads far faster on a phone. 0 = always send the original file.
+		public int FilterPreviewMaxEdge { get; set; } = 2048;
+
+		// Deletion reason recorded in Hydrus for files the filter sends to the trash.
+		public string FilterDeleteReason { get; set; } = "Deleted in Nanako's archive/delete filter";
+
+		#endregion
+
 		#region Better-image rules
 
 		public byte BetterImageRules_PreferedFileFormat { get; set; } = 1;

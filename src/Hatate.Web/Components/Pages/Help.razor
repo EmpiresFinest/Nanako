@@ -1,0 +1,134 @@
+@page "/help"
+@page "/help/{Slug}"
+@inject DocsService Docs
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+@implements IDisposable
+
+<PageTitle>Nanako · Help@(current is null ? "" : " · " + current.Title)</PageTitle>
+
+<div class="docs-layout">
+    <article class="docs-main">
+        @if (current is null)
+        {
+            <h1>Page not found</h1>
+            <p>There's no help page called <code>@Slug</code>. <a href="help">Back to the contents</a>.</p>
+        }
+        else
+        {
+            <a class="docs-contents-jump small d-inline-block mb-2" href="@($"help/{current.Slug}#docs-contents")">Contents ↓</a>
+
+            <div class="docs-body">@((MarkupString)current.Html)</div>
+
+            <nav class="docs-pager">
+                @if (Neighbour(-1) is { } previous)
+                {
+                    <a href="@($"help/{previous.Slug}")">← @previous.Title</a>
+                }
+                @if (Neighbour(1) is { } next)
+                {
+                    <a class="ms-auto" href="@($"help/{next.Slug}")">@next.Title →</a>
+                }
+            </nav>
+        }
+    </article>
+
+    <aside class="docs-side" id="docs-contents">
+        <input class="form-control form-control-sm mb-2" type="search" placeholder="Search the docs…" aria-label="Search the docs"
+               @bind="query" @bind:event="oninput" />
+
+        @if (!string.IsNullOrWhiteSpace(query))
+        {
+            var hits = Docs.Search(query).Take(8).ToList();
+
+            <div class="mb-3">
+                @if (hits.Count == 0)
+                {
+                    <div class="small text-secondary px-1">No matches.</div>
+                }
+                @foreach (var hit in hits)
+                {
+                    <a class="docs-result" href="@($"help/{hit.Page.Slug}")" @onclick="() => query = string.Empty">
+                        <span class="fw-semibold small">@hit.Page.Title</span>
+                        <span class="small text-secondary">@hit.Snippet</span>
+                    </a>
+                }
+            </div>
+        }
+
+        <div class="docs-side-title">Contents</div>
+        <nav class="docs-nav">
+            @* The loop variable can't be called "page": Razor reads "@page" as the directive. *@
+            @foreach (var doc in Docs.Pages)
+            {
+                bool active = doc == current;
+
+                <a class="docs-nav-link @(active ? "active" : "")" href="@($"help/{doc.Slug}")">@doc.Title</a>
+
+                @if (active && doc.Headings.Count > 0)
+                {
+                    <div class="docs-subnav">
+                        @foreach (var heading in doc.Headings)
+                        {
+                            <a class="lvl-@heading.Level" href="@($"help/{doc.Slug}#{heading.Id}")">@heading.Text</a>
+                        }
+                    </div>
+                }
+            }
+        </nav>
+    </aside>
+</div>
+
+@code {
+    [Parameter] public string? Slug { get; set; }
+
+    private DocsService.DocPage? current;
+    private string query = string.Empty;
+    private bool scrollPending;
+
+    protected override void OnInitialized() => Nav.LocationChanged += OnLocationChanged;
+
+    protected override void OnParametersSet()
+    {
+        current = Docs.Find(Slug);
+        scrollPending = true;
+    }
+
+    // Same-page #section links don't change the route parameters, so scroll on every navigation.
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        scrollPending = true;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (scrollPending)
+        {
+            scrollPending = false;
+
+            try { await JS.InvokeVoidAsync("nanakoScrollToHash"); } catch { }
+        }
+    }
+
+    private DocsService.DocPage? Neighbour(int delta)
+    {
+        if (current is null)
+        {
+            return null;
+        }
+
+        for (int i = 0; i < Docs.Pages.Count; i++)
+        {
+            if (Docs.Pages[i] == current)
+            {
+                int target = i + delta;
+                return target >= 0 && target < Docs.Pages.Count ? Docs.Pages[target] : null;
+            }
+        }
+
+        return null;
+    }
+
+    public void Dispose() => Nav.LocationChanged -= OnLocationChanged;
+}

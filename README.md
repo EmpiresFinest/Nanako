@@ -30,11 +30,18 @@ dotnet build Nanako.sln
 dotnet run --project src/Hatate.Web
 ```
 
+## Documentation
+
+The user guide lives in [`docs/`](docs/index.md) — start at the [contents page](docs/index.md).
+The same pages are built into the app under **Help** (and the **?** next to each page title).
+
 ## Status
 
-Functional: query + review + write-back to Hydrus, a background inbox monitor, and
-local AI tagging (ONNX autotaggers) as a not-found failover. Dockerfile / Unraid
-packaging is the remaining work. See the commit history for detail.
+Functional and in daily use: query + review + write-back to Hydrus, a background inbox
+monitor, local AI tagging (ONNX autotaggers) as a not-found failover, a Hydrus file browser
+with comic grouping and hyshare links, a phone-friendly archive/delete filter, and an
+LLM-backed AI Vision tab. Ships as a Docker image (`ghcr.io/empiresfinest/nanako:latest`)
+with an Unraid template in [`deploy/`](deploy/).
 
 ## Workflow (target behaviour)
 

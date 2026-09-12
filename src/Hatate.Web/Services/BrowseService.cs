@@ -321,11 +321,63 @@ namespace Hatate.Web.Services
 		/// </summary>
 		public void RebuildGroups()
 		{
+			this.groups = BuildGroups(this.items, Options.Default.BrowseGroupNamespace);
+
+			int pageCount = this.PageCount;
+
+			if (this.CurrentPage > pageCount) {
+				this.CurrentPage = Math.Max(1, pageCount);
+			}
+		}
+
+		/// <summary>
+		/// Load and parse metadata for the given file ids (kept in id order) WITHOUT
+		/// touching this tab's own results — shared with the archive/delete filter.
+		/// Null when Hydrus fails (the API's LastErrorMessage explains).
+		/// </summary>
+		public async Task<List<BrowseItem>> FetchItemsAsync(JArray ids, CancellationToken ct = default)
+		{
+			var result = new List<BrowseItem>();
+
+			if (ids == null || ids.Count == 0) {
+				return result;
+			}
+
+			if (this.serviceNames.Count == 0) {
+				await this.LoadServiceNamesAsync();
+			}
+
+			for (int offset = 0; offset < ids.Count; offset += METADATA_CHUNK) {
+				ct.ThrowIfCancellationRequested();
+
+				JArray metas = await App.hydrusApi.GetFilesMetadata(new JArray(ids.Skip(offset).Take(METADATA_CHUNK)));
+
+				if (metas == null) {
+					return null;
+				}
+
+				foreach (JToken token in metas) {
+					if (token is JObject o) {
+						result.Add(this.ParseItem(o));
+					}
+				}
+			}
+
+			return result;
+		}
+
+		/// <summary>
+		/// Group files for display: with a namespace given, files sharing a value in it
+		/// stack together (ordered inside by their numeric page: tag); everything else
+		/// is a single-file group. Group order follows each group's first file.
+		/// </summary>
+		public static List<BrowseGroup> BuildGroups(IEnumerable<BrowseItem> source, string groupNamespace)
+		{
 			var result = new List<BrowseGroup>();
-			string ns = (Options.Default.BrowseGroupNamespace ?? "").Trim().TrimEnd(':');
+			string ns = (groupNamespace ?? "").Trim().TrimEnd(':');
 
 			if (ns.Length == 0) {
-				foreach (BrowseItem item in this.items) {
+				foreach (BrowseItem item in source) {
 					var single = new BrowseGroup();
 					single.Files.Add(item);
 					result.Add(single);
@@ -333,7 +385,7 @@ namespace Hatate.Web.Services
 			} else {
 				var byKey = new Dictionary<string, BrowseGroup>(StringComparer.OrdinalIgnoreCase);
 
-				foreach (BrowseItem item in this.items) {
+				foreach (BrowseItem item in source) {
 					string key = item.GetNamespaceValue(ns);
 
 					if (key == null) {
@@ -369,13 +421,7 @@ namespace Hatate.Web.Services
 				}
 			}
 
-			this.groups = result;
-
-			int pageCount = this.PageCount;
-
-			if (this.CurrentPage > pageCount) {
-				this.CurrentPage = Math.Max(1, pageCount);
-			}
+			return result;
 		}
 
 		public int PageSize => Math.Max(10, Options.Default.BrowsePageSize);

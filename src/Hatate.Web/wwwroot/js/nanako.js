@@ -35,3 +35,241 @@ window.nanakoCopyText = async function (text) {
     document.body.removeChild(ta);
     return ok;
 };
+
+// Scroll to the element named by the URL's #fragment (Help page section links).
+window.nanakoScrollToHash = function () {
+    const id = decodeURIComponent((location.hash || "").slice(1));
+
+    if (!id) {
+        return;
+    }
+
+    const el = document.getElementById(id);
+
+    if (el) {
+        el.scrollIntoView({ block: "start" });
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Swipe gestures for the archive/delete filter (Components/Pages/Filter.razor).
+// Handled here rather than through Blazor events so the card tracks the finger
+// with no server round trip; only the finished decision goes to .NET.
+// ---------------------------------------------------------------------------
+window.nanakoSwipe = (function () {
+    const FLY_MS = 140;
+
+    function cardOf(stage) {
+        return stage ? stage.querySelector(".flt-card") : null;
+    }
+
+    function setStamps(card, dx, dy, width, height) {
+        const horizontal = Math.abs(dx) >= Math.abs(dy);
+        const side = Math.min(1, Math.abs(dx) / (width * 0.2));
+        const up = Math.min(1, Math.max(0, -dy) / (height * 0.16));
+
+        card.style.setProperty("--archive", horizontal && dx > 0 ? side : 0);
+        card.style.setProperty("--delete", horizontal && dx < 0 ? side : 0);
+        card.style.setProperty("--skip", !horizontal && dy < 0 ? up : 0);
+    }
+
+    function reset(card, animate) {
+        card.__flying = false;
+        card.style.transition = animate ? "transform 160ms ease-out" : "none";
+        card.style.transform = "";
+        card.style.opacity = "";
+        card.style.setProperty("--archive", 0);
+        card.style.setProperty("--delete", 0);
+        card.style.setProperty("--skip", 0);
+    }
+
+    function flyOut(card, action) {
+        return new Promise(resolve => {
+            if (!card) {
+                resolve();
+                return;
+            }
+
+            const x = action === "archive" ? "130vw" : action === "delete" ? "-130vw" : "0px";
+            const y = action === "skip" ? "-120vh" : "0px";
+            const rotate = action === "archive" ? 18 : action === "delete" ? -18 : 0;
+
+            card.__flying = true;
+            card.style.setProperty("--" + action, 1);
+            card.style.transition = `transform ${FLY_MS}ms ease-in, opacity ${FLY_MS}ms ease-in`;
+            card.style.transform = `translate(${x}, ${y}) rotate(${rotate}deg)`;
+            card.style.opacity = "0.2";
+            setTimeout(resolve, FLY_MS);
+        });
+    }
+
+    return {
+        attach(stage, dotnet) {
+            if (!stage || stage.__nanakoSwipe) {
+                return;
+            }
+
+            stage.__nanakoSwipe = true;
+            let drag = null;
+
+            stage.addEventListener("pointerdown", e => {
+                if (e.button !== 0 || e.target.closest("button, a, input, select, textarea, .flt-info")) {
+                    return;
+                }
+
+                const card = cardOf(stage);
+
+                if (!card || card.__flying) {
+                    return;
+                }
+
+                drag = { x: e.clientX, y: e.clientY, id: e.pointerId, card };
+                card.style.transition = "none";
+
+                try { stage.setPointerCapture(e.pointerId); } catch { }
+            });
+
+            stage.addEventListener("pointermove", e => {
+                if (!drag || e.pointerId !== drag.id) {
+                    return;
+                }
+
+                const dx = e.clientX - drag.x;
+                const dy = e.clientY - drag.y;
+
+                drag.card.style.transform = `translate(${dx}px, ${dy * 0.35}px) rotate(${dx / 22}deg)`;
+                setStamps(drag.card, dx, dy, stage.clientWidth, stage.clientHeight);
+            });
+
+            const finish = async e => {
+                if (!drag || e.pointerId !== drag.id) {
+                    return;
+                }
+
+                const { card } = drag;
+                const dx = e.clientX - drag.x;
+                const dy = e.clientY - drag.y;
+                const width = stage.clientWidth;
+                const height = stage.clientHeight;
+                drag = null;
+
+                let action = null;
+
+                if (e.type === "pointerup") {
+                    if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > Math.max(70, width * 0.2)) {
+                        action = dx > 0 ? "archive" : "delete";
+                    } else if (-dy > Math.max(70, height * 0.16) && Math.abs(dy) > Math.abs(dx)) {
+                        action = "skip";
+                    }
+                }
+
+                if (!action) {
+                    reset(card, true);
+                    return;
+                }
+
+                await flyOut(card, action);
+
+                let accepted = false;
+
+                try {
+                    accepted = await dotnet.invokeMethodAsync("OnSwipe", action);
+                } catch {
+                    accepted = false; // connection down — put the card back
+                }
+
+                if (!accepted) {
+                    reset(card, true);
+                }
+            };
+
+            stage.addEventListener("pointerup", finish);
+            stage.addEventListener("pointercancel", finish);
+        },
+
+        // Button / keyboard decisions play the same fly-out before .NET swaps the card.
+        fling(stage, action) {
+            const card = cardOf(stage);
+
+            if (!card || card.__flying) {
+                return Promise.resolve();
+            }
+
+            return flyOut(card, action);
+        },
+
+        toggleMute(stage) {
+            const video = stage ? stage.querySelector("video") : null;
+
+            if (!video) {
+                return true;
+            }
+
+            video.muted = !video.muted;
+
+            if (!video.muted) {
+                video.play().catch(() => { });
+            }
+
+            return video.muted;
+        }
+    };
+})();
+
+// ---------------------------------------------------------------------------
+// Reconnection. A phone that locks its screen drops Blazor's live connection.
+// Blazor toggles components-reconnect-* classes on #components-reconnect-modal
+// (App.razor); when the server-side session can't be recovered, reload so the
+// page comes back with the app's server-side state instead of a dead UI.
+// ---------------------------------------------------------------------------
+(function () {
+    let reloading = false;
+
+    function reload() {
+        if (!reloading) {
+            reloading = true;
+            location.reload();
+        }
+    }
+
+    async function recover() {
+        if (document.visibilityState !== "visible") {
+            return; // retried on visibilitychange
+        }
+
+        try {
+            if (window.Blazor && typeof window.Blazor.reconnect === "function" && await window.Blazor.reconnect()) {
+                return;
+            }
+        } catch {
+            // fall through to a reload
+        }
+
+        reload();
+    }
+
+    function watch() {
+        const modal = document.getElementById("components-reconnect-modal");
+
+        if (!modal) {
+            return;
+        }
+
+        const check = () => {
+            if (modal.classList.contains("components-reconnect-rejected")) {
+                reload();
+            } else if (modal.classList.contains("components-reconnect-failed")) {
+                recover();
+            }
+        };
+
+        new MutationObserver(check).observe(modal, { attributes: true, attributeFilter: ["class"] });
+        document.addEventListener("visibilitychange", check);
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", watch);
+    } else {
+        watch();
+    }
+})();

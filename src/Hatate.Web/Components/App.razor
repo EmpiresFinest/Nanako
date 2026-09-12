@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en" data-bs-theme="dark">
 
 <head>
@@ -15,6 +15,18 @@
 
 <body>
     <Routes @rendermode="InteractiveServer" />
+
+    @* Custom reconnect banner: Blazor toggles components-reconnect-show / -failed /
+       -rejected on this element, and js/nanako.js reloads the page when the
+       server-side session is gone (e.g. a phone that slept too long). *@
+    <div id="components-reconnect-modal" aria-live="polite">
+        <div class="reconnect-card">
+            <span class="reconnect-show">Reconnecting to Nanako…</span>
+            <span class="reconnect-failed">Connection lost — retrying…</span>
+            <span class="reconnect-rejected">Session expired — reloading…</span>
+        </div>
+    </div>
+
     <script src="js/nanako.js"></script>
     <script src="_framework/blazor.web.js"></script>
 </body>

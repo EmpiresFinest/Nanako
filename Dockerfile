@@ -17,6 +17,8 @@ RUN dotnet restore src/Hatate.Web/Hatate.Web.csproj
 
 # Build + publish.
 COPY src/ src/
+# The in-app Help embeds docs/*.md at build time (see Hatate.Web.csproj).
+COPY docs/ docs/
 RUN dotnet publish src/Hatate.Web/Hatate.Web.csproj \
     -c Release -o /app/publish /p:UseAppHost=false
 

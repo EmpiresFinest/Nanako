@@ -531,7 +531,7 @@ namespace Hatate.Web.Services
 
 				if (full != null && full.Length > 0) {
 					try {
-						return DownscaleToJpeg(full, Math.Max(Options.Default.VisionMaxImageEdge, 256));
+						return ImageTools.DownscaleToJpeg(full, Math.Max(Options.Default.VisionMaxImageEdge, 256));
 					} catch {
 						// Undecodable (unexpected format) — fall through to the thumbnail.
 					}
@@ -539,29 +539,6 @@ namespace Hatate.Web.Services
 			}
 
 			return await App.hydrusApi.GetThumbnailBytesAsync(item.FileId);
-		}
-
-		private static byte[] DownscaleToJpeg(byte[] bytes, int maxEdge)
-		{
-			using (var image = SixLabors.ImageSharp.Image.Load(bytes)) {
-				image.Mutate(x => {
-					// JPEG has no alpha; flatten transparency onto white first so
-					// e.g. transparent reaction PNGs don't become black blobs.
-					x.BackgroundColor(SixLabors.ImageSharp.Color.White);
-
-					if (image.Width > maxEdge || image.Height > maxEdge) {
-						x.Resize(new ResizeOptions {
-							Mode = ResizeMode.Max,
-							Size = new SixLabors.ImageSharp.Size(maxEdge, maxEdge),
-						});
-					}
-				});
-
-				using (var ms = new MemoryStream()) {
-					image.SaveAsJpeg(ms, new JpegEncoder { Quality = 90 });
-					return ms.ToArray();
-				}
-			}
 		}
 
 		/// <summary>

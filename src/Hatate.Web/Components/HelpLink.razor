@@ -1,0 +1,14 @@
+@* The small "?" next to a page title, linking to that page's documentation. *@
+<a class="help-link" href="@Href" title="@Title" aria-label="@Title">?</a>
+
+@code {
+    /// <summary>Doc page slug (the docs/*.md file name without extension).</summary>
+    [Parameter] public string Page { get; set; } = "index";
+
+    /// <summary>Optional heading anchor within the page.</summary>
+    [Parameter] public string? Section { get; set; }
+
+    [Parameter] public string Title { get; set; } = "Help for this page";
+
+    private string Href => $"help/{Page}" + (string.IsNullOrEmpty(Section) ? "" : "#" + Section);
+}

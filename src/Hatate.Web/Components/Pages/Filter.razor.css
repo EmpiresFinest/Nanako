@@ -1,0 +1,329 @@
+/* Archive/delete filter — a full-screen, thumb-friendly overlay. It sits below the
+   Blazor error UI (z 1000) and the reconnect banner (z 2000) so those stay visible. */
+
+.flt {
+    position: fixed;
+    inset: 0;
+    z-index: 900;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    background: #0b0d10;
+    color: #e8ebf0;
+    outline: none;
+    overscroll-behavior: contain;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+/* ---- Top bar ---- */
+.flt-top {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: calc(0.4rem + env(safe-area-inset-top)) 0.6rem 0.4rem;
+    background: rgba(20, 23, 28, 0.94);
+    border-bottom: 1px solid var(--hn-border);
+}
+
+.flt-icon {
+    min-width: 2.4rem;
+    height: 2.2rem;
+    border: 1px solid var(--hn-border);
+    border-radius: 0.5rem;
+    background: transparent;
+    color: #cfd5de;
+    font-size: 1rem;
+    touch-action: manipulation;
+}
+
+.flt-icon.on {
+    background: var(--hn-accent-soft);
+    border-color: var(--hn-accent);
+}
+
+.flt-pos {
+    font-weight: 600;
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.flt-count {
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.05rem 0.45rem;
+    border-radius: 1rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.flt-count.archive { background: rgba(61, 220, 132, 0.16); color: #5fe39a; }
+.flt-count.archive::before { content: "✓ "; }
+.flt-count.delete { background: rgba(255, 92, 92, 0.16); color: #ff7b7b; }
+.flt-count.delete::before { content: "✕ "; }
+.flt-count.skip { background: rgba(255, 255, 255, 0.08); color: #aab2bf; }
+.flt-count.skip::before { content: "↑ "; }
+
+.flt-bar {
+    height: 3px;
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.flt-bar > div {
+    height: 100%;
+    background: var(--hn-accent);
+    transition: width 0.15s ease;
+}
+
+/* ---- Stage + card ---- */
+.flt-stage {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    /* The JS swipe handler owns every gesture here (no browser pan/zoom/refresh). */
+    touch-action: none;
+}
+
+.flt-card {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.4rem;
+    will-change: transform;
+    animation: flt-in 0.16s ease-out;
+}
+
+@keyframes flt-in {
+    from { opacity: 0; transform: scale(0.96); }
+    to { opacity: 1; transform: none; }
+}
+
+.flt-card img,
+.flt-card video {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: 0.25rem;
+    pointer-events: none;
+    -webkit-user-drag: none;
+}
+
+/* Decision stamps fade in with the drag distance (--archive/--delete/--skip set by JS). */
+.flt-stamp {
+    position: absolute;
+    top: 12%;
+    padding: 0.15rem 0.8rem;
+    border: 3px solid currentColor;
+    border-radius: 0.5rem;
+    background: rgba(0, 0, 0, 0.35);
+    font-weight: 800;
+    font-size: clamp(1.4rem, 5vw, 2.4rem);
+    letter-spacing: 0.08em;
+    pointer-events: none;
+}
+
+.flt-stamp.archive { left: 8%; color: #3ddc84; transform: rotate(-14deg); opacity: var(--archive, 0); }
+.flt-stamp.delete { right: 8%; color: #ff5c5c; transform: rotate(14deg); opacity: var(--delete, 0); }
+.flt-stamp.skip { left: 50%; top: auto; bottom: 14%; color: #cfd5de; transform: translateX(-50%); opacity: var(--skip, 0); }
+
+.flt-badges {
+    position: absolute;
+    top: 0.5rem;
+    left: 0.5rem;
+    right: 0.5rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    pointer-events: none;
+}
+
+.flt-chip {
+    max-width: 70vw;
+    padding: 0.15rem 0.55rem;
+    border: none;
+    border-radius: 1rem;
+    background: rgba(0, 0, 0, 0.68);
+    color: #fff;
+    font-size: 0.75rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.flt-chip-btn {
+    pointer-events: auto;
+    touch-action: manipulation;
+}
+
+.flt-pager {
+    position: absolute;
+    bottom: 0.6rem;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.1rem 0.35rem;
+    border-radius: 2rem;
+    background: rgba(0, 0, 0, 0.68);
+    font-size: 0.8rem;
+    white-space: nowrap;
+}
+
+.flt-pager button {
+    width: 2.4rem;
+    height: 2.2rem;
+    border: none;
+    background: transparent;
+    color: #fff;
+    font-size: 1.4rem;
+    touch-action: manipulation;
+}
+
+.flt-pager button:disabled {
+    opacity: 0.3;
+}
+
+.flt-info {
+    position: absolute;
+    left: 0.5rem;
+    right: 0.5rem;
+    bottom: 3.4rem;
+    max-height: 45%;
+    overflow-y: auto;
+    padding: 0.5rem 0.65rem;
+    border: 1px solid var(--hn-border);
+    border-radius: 0.6rem;
+    background: rgba(14, 17, 20, 0.94);
+    font-size: 0.8rem;
+    touch-action: pan-y;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.flt-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin-top: 0.35rem;
+}
+
+.flt-preload {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.flt-done {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    text-align: center;
+}
+
+/* ---- Bottom buttons (within thumb reach) ---- */
+.flt-bottom {
+    display: grid;
+    grid-template-columns: 1.3fr 1fr 1fr 1.3fr;
+    gap: 0.5rem;
+    padding: 0.5rem 0.6rem calc(0.5rem + env(safe-area-inset-bottom));
+    background: rgba(20, 23, 28, 0.94);
+    border-top: 1px solid var(--hn-border);
+}
+
+.flt-btn {
+    height: 3.6rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.1;
+    border: 1px solid var(--hn-border);
+    border-radius: 0.8rem;
+    background: var(--hn-panel);
+    color: #cfd5de;
+    touch-action: manipulation;
+}
+
+.flt-btn b { font-size: 1.35rem; }
+.flt-btn span { font-size: 0.72rem; letter-spacing: 0.03em; }
+.flt-btn.delete { border-color: rgba(255, 92, 92, 0.45); color: #ff7b7b; }
+.flt-btn.archive { border-color: rgba(61, 220, 132, 0.45); color: #5fe39a; }
+.flt-btn:active:not(:disabled) { transform: scale(0.97); }
+.flt-btn:disabled { opacity: 0.35; }
+
+@media (hover: hover) {
+    .flt-btn:hover:not(:disabled) { background: var(--hn-panel-2); }
+}
+
+/* ---- Commit review sheet ---- */
+.flt-sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.6);
+}
+
+.flt-sheet {
+    width: min(36rem, 100%);
+    max-height: 85%;
+    overflow-y: auto;
+    padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+    border: 1px solid var(--hn-border);
+    border-radius: 1rem 1rem 0 0;
+    background: var(--hn-panel);
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+@media (min-width: 641px) {
+    .flt-sheet-backdrop { align-items: center; }
+    .flt-sheet { border-radius: 1rem; }
+}
+
+.flt-thumbs {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+    gap: 0.4rem;
+}
+
+.flt-thumb {
+    position: relative;
+    aspect-ratio: 1;
+    padding: 0;
+    overflow: hidden;
+    border: 2px solid rgba(255, 92, 92, 0.55);
+    border-radius: 0.4rem;
+    background: #000;
+}
+
+.flt-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.flt-thumb span {
+    position: absolute;
+    right: 0.2rem;
+    bottom: 0.15rem;
+    padding: 0 0.3rem;
+    border-radius: 0.25rem;
+    background: rgba(0, 0, 0, 0.7);
+    color: #fff;
+    font-size: 0.7rem;
+}

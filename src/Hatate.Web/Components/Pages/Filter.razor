@@ -1,0 +1,570 @@
+@page "/filter"
+@inject FilterService Flt
+@inject IJSRuntime JS
+@implements IDisposable
+@using Opt = Hatate.Properties.Settings
+@using Decision = Hatate.Web.Services.FilterService.Decision
+
+<PageTitle>Nanako · Archive/delete</PageTitle>
+
+@if (ShowOverlay)
+{
+    <div class="flt" tabindex="0" @ref="rootRef" @onkeydown="OnKeyDown">
+        <div class="flt-top">
+            <button class="flt-icon" title="Leave the filter (Esc) — your decisions are kept" @onclick="Pause">✕</button>
+            <span class="flt-pos">@Math.Min(Flt.Index + 1, Flt.Units.Count) / @Flt.Units.Count</span>
+            <span class="flt-count archive" title="Files marked archive">@Flt.ArchiveFileCount</span>
+            <span class="flt-count delete" title="Files marked delete">@Flt.DeleteFileCount</span>
+            <span class="flt-count skip" title="Cards skipped">@Flt.SkipCount</span>
+            <button class="flt-icon ms-auto @(showInfo ? "on" : "")" title="Details (I)" @onclick="() => showInfo = !showInfo">ⓘ</button>
+            <button class="btn btn-sm btn-primary" title="Review and commit (Enter)" @onclick="OpenCommit"
+                    disabled="@(Flt.DecidedCount == 0 || Flt.IsCommitting)">
+                @(Flt.IsCommitting ? "Committing…" : "Commit")
+            </button>
+        </div>
+        <div class="flt-bar"><div style="width:@ProgressPercent%;"></div></div>
+
+        @if (Flt.Current is { } unit)
+        {
+            var f = unit.Current;
+
+            <div class="flt-stage" @ref="stageRef">
+                <div class="flt-card" @key="unit">
+                    @if (f.IsVideo)
+                    {
+                        <video src="@($"file/browse/{f.FileId}")" autoplay loop playsinline muted="@muted" @key="f.FileId"></video>
+                    }
+                    else
+                    {
+                        <img src="@($"img/filter/{f.FileId}")" alt="file @f.FileId" draggable="false" @key="f.FileId" />
+                    }
+                    <span class="flt-stamp archive">ARCHIVE</span>
+                    <span class="flt-stamp delete">DELETE</span>
+                    <span class="flt-stamp skip">SKIP</span>
+                </div>
+
+                <div class="flt-badges">
+                    @if (unit.IsStack)
+                    {
+                        <span class="flt-chip">▤ @unit.Files.Count · @unit.Group.Key</span>
+                    }
+                    @if (!f.IsInbox)
+                    {
+                        <span class="flt-chip" title="Archiving this file changes nothing">already archived</span>
+                    }
+                    @if (f.IsVideo)
+                    {
+                        <button class="flt-chip flt-chip-btn" @onclick="ToggleMute">@(muted ? "🔇 tap for sound" : "🔊 sound on")</button>
+                    }
+                </div>
+
+                @if (unit.IsStack)
+                {
+                    <div class="flt-pager">
+                        <button title="Previous page (,)" @onclick="() => Flt.MovePage(-1)" disabled="@(unit.PageIndex <= 0)">‹</button>
+                        <span>page @(unit.PageIndex + 1) / @unit.Files.Count</span>
+                        <button title="Next page (.)" @onclick="() => Flt.MovePage(1)" disabled="@(unit.PageIndex >= unit.Files.Count - 1)">›</button>
+                    </div>
+                }
+
+                @if (showInfo)
+                {
+                    <div class="flt-info">
+                        <div>@f.Width×@f.Height · @f.PrettySize · <span class="font-monospace">@f.Mime</span>@(f.PrettyDuration != null ? $" · {f.PrettyDuration}" : "")@(f.HasAudio ? " · 🔊" : "")</div>
+                        <div class="text-secondary">
+                            imported @FormatTime(f.TimeImported) · file @f.FileId ·
+                            <a href="@($"file/browse/{f.FileId}")" target="_blank" rel="noopener">open original</a>
+                        </div>
+                        @if (f.AllTags.Count > 0)
+                        {
+                            <div class="flt-tags">
+                                @foreach (var tag in f.AllTags.OrderBy(t => t, StringComparer.OrdinalIgnoreCase).Take(100))
+                                {
+                                    <span class="badge bg-dark fw-normal">@tag</span>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            @if (Flt.Next is { } next && !next.Current.IsVideo)
+            {
+                @* Warm the browser cache so the next swipe shows its image instantly. *@
+                <img class="flt-preload" src="@($"img/filter/{next.Current.FileId}")" alt="" aria-hidden="true" />
+            }
+        }
+        else
+        {
+            <div class="flt-done">
+                <div class="fs-4 mb-1">All @Flt.Units.Count reviewed</div>
+                <div class="text-secondary mb-3">
+                    @Flt.ArchiveFileCount to archive · @Flt.DeleteFileCount to delete · @Flt.SkipCount skipped
+                </div>
+                <div class="d-flex gap-2 justify-content-center">
+                    <button class="btn btn-outline-secondary" @onclick="Undo">↶ Undo last</button>
+                    <button class="btn btn-primary" @onclick="OpenCommit" disabled="@Flt.IsCommitting">Review &amp; commit</button>
+                </div>
+            </div>
+        }
+
+        <div class="flt-bottom">
+            <button class="flt-btn delete" title="Delete (← or D)" @onclick="() => DecideAsync(Decision.Delete)" disabled="@(!CanDecide)"><b>✕</b><span>Delete</span></button>
+            <button class="flt-btn" title="Undo (Z)" @onclick="Undo" disabled="@(Flt.DecidedCount == 0 || Flt.IsCommitting)"><b>↶</b><span>Undo</span></button>
+            <button class="flt-btn" title="Skip (↑ or S)" @onclick="() => DecideAsync(Decision.Skip)" disabled="@(!CanDecide)"><b>↑</b><span>Skip</span></button>
+            <button class="flt-btn archive" title="Archive (→ or A)" @onclick="() => DecideAsync(Decision.Archive)" disabled="@(!CanDecide)"><b>✓</b><span>Archive</span></button>
+        </div>
+
+        @if (commitOpen)
+        {
+            var deleteUnits = Flt.Units.Take(Flt.Index).Where(u => u.Decision == Decision.Delete).ToList();
+
+            <div class="flt-sheet-backdrop" @onclick="CloseCommit">
+                <div class="flt-sheet" @onclick:stopPropagation="true">
+                    <div class="d-flex align-items-center mb-2">
+                        <h5 class="mb-0">Commit decisions</h5>
+                        <button class="flt-icon ms-auto" @onclick="CloseCommit">✕</button>
+                    </div>
+                    <ul class="small mb-2 ps-3">
+                        <li><strong class="text-success">@Flt.ArchiveFileCount</strong> file(s) archived</li>
+                        <li><strong class="text-danger">@Flt.DeleteFileCount</strong> file(s) moved to the Hydrus trash</li>
+                        <li>@Flt.SkipCount skipped — left untouched</li>
+                        @if (Flt.RemainingCount > 0)
+                        {
+                            <li class="text-secondary">@Flt.RemainingCount not reviewed yet — they stay queued</li>
+                        }
+                    </ul>
+
+                    @if (deleteUnits.Count > 0)
+                    {
+                        <div class="small text-secondary mb-1">Marked for deletion — tap one to keep it (it becomes a skip):</div>
+                        <div class="flt-thumbs">
+                            @foreach (var u in deleteUnits)
+                            {
+                                var keep = u;
+                                <button class="flt-thumb" title="Keep this one" @onclick="() => Flt.ChangeDecision(keep, Decision.Skip)">
+                                    <img src="@($"img/browse/{keep.Group.Cover.FileId}")" alt="" loading="lazy" />
+                                    @if (keep.IsStack)
+                                    {
+                                        <span>@keep.Files.Count</span>
+                                    }
+                                </button>
+                            }
+                        </div>
+                    }
+
+                    @if (Flt.LastError != null)
+                    {
+                        <div class="alert alert-warning py-2 small mt-2 mb-0">@Flt.LastError</div>
+                    }
+
+                    <div class="d-flex gap-2 justify-content-end mt-3">
+                        <button class="btn btn-outline-secondary" @onclick="CloseCommit">Keep filtering</button>
+                        <button class="btn btn-danger" @onclick="Commit" disabled="@Flt.IsCommitting">
+                            @(Flt.IsCommitting ? "Committing…" : "Commit")
+                        </button>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+else
+{
+    <h1 class="mb-1">Archive / delete filter <HelpLink Page="archive-delete" /></h1>
+    <p class="text-secondary small mb-3">
+        Hydrus-style inbox triage that works on a phone. Files come up one at a time:
+        <strong>swipe right</strong> (→ or A) to archive, <strong>swipe left</strong> (← or D) to delete,
+        <strong>swipe up</strong> (↑ or S) to skip, <strong>Z</strong> to undo. Decisions are only queued —
+        nothing is written to Hydrus until you press <strong>Commit</strong>, and deleted files go to the Hydrus trash.
+    </p>
+
+    @if (Flt.LastCommitSummary != null)
+    {
+        <div class="alert alert-success py-2 small">@Flt.LastCommitSummary</div>
+    }
+
+    @if (Flt.LastError != null)
+    {
+        <div class="alert alert-warning py-2 small">@Flt.LastError</div>
+    }
+
+    @if (Flt.IsActive)
+    {
+        <div class="card mb-3 border-primary">
+            <div class="card-body d-flex flex-wrap align-items-center gap-2">
+                <div>
+                    <div class="fw-bold">Session in progress</div>
+                    <div class="small text-secondary">
+                        @Flt.SourceLabel · @Flt.DecidedCount of @Flt.Units.Count reviewed ·
+                        @Flt.ArchiveFileCount to archive · @Flt.DeleteFileCount to delete
+                    </div>
+                </div>
+                <div class="ms-auto d-flex gap-2">
+                    <button class="btn btn-primary" @onclick="Resume">Resume</button>
+                    <button class="btn btn-outline-danger" @onclick="Discard">Discard</button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (Flt.LastCommit is { } rec)
+    {
+        <div class="card mb-3">
+            <div class="card-body py-2 d-flex flex-wrap align-items-center gap-2 small">
+                <span>
+                    Last commit: @rec.ArchivedHashes.Count archived from the inbox · @rec.DeletedHashes.Count sent to the trash.
+                </span>
+                <button class="btn btn-sm btn-outline-secondary ms-auto" @onclick="RevertLastCommit" disabled="@Flt.IsCommitting">
+                    @(Flt.IsCommitting ? "Working…" : "Undo last commit")
+                </button>
+            </div>
+        </div>
+    }
+
+    <div class="card">
+        <div class="card-header">New session</div>
+        <div class="card-body">
+            <div class="row g-2">
+                <div class="col-lg-8">
+                    <label class="form-label small fw-bold" for="flt-query">Query (comma or newline separated — same syntax as Browse)</label>
+                    <textarea id="flt-query" class="form-control form-control-sm font-monospace" rows="2" placeholder="system:inbox"
+                              value="@Opt.Default.FilterQuery" @onchange="@(e => SaveString(v => Opt.Default.FilterQuery = v, e))"></textarea>
+                </div>
+                <div class="col-lg-4">
+                    <label class="form-label small fw-bold" for="flt-fileservice">File service</label>
+                    <select id="flt-fileservice" class="form-select form-select-sm"
+                            value="@Opt.Default.FilterFileServiceKey" @onchange="@(e => SaveString(v => Opt.Default.FilterFileServiceKey = v, e))">
+                        <option value="">— default (local media) —</option>
+                        @foreach (var svc in fileServices)
+                        {
+                            <option value="@svc.Value">@svc.Key</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label small fw-bold" for="flt-sort">Sort by</label>
+                    <select id="flt-sort" class="form-select form-select-sm"
+                            value="@Opt.Default.FilterSortType" @onchange="@(e => SaveInt(v => Opt.Default.FilterSortType = v, e, 2))">
+                        @foreach (var s in sortOptions)
+                        {
+                            <option value="@s.Value">@s.Key</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small fw-bold" for="flt-order">Order</label>
+                    <select id="flt-order" class="form-select form-select-sm"
+                            value="@(Opt.Default.FilterSortAsc ? "asc" : "desc")" @onchange="@(e => SaveBool(v => Opt.Default.FilterSortAsc = v, (string?)e.Value == "asc"))">
+                        <option value="desc">↓ desc</option>
+                        <option value="asc">↑ asc</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small fw-bold" for="flt-max">Max files</label>
+                    <input id="flt-max" type="number" min="1" max="100000" class="form-control form-control-sm"
+                           value="@Opt.Default.FilterMaxFiles" @onchange="@(e => SaveInt(v => Opt.Default.FilterMaxFiles = v, e, 500))" />
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small fw-bold" for="flt-edge" title="Still images larger than this are shown as a downscaled JPEG, which loads much faster on a phone. 0 = always the original file.">Preview max edge</label>
+                    <input id="flt-edge" type="number" min="0" max="8192" step="256" class="form-control form-control-sm"
+                           value="@Opt.Default.FilterPreviewMaxEdge" @onchange="@(e => SaveInt(v => Opt.Default.FilterPreviewMaxEdge = v, e, 2048))" />
+                </div>
+                <div class="col-md-3 d-flex align-items-end">
+                    <div class="form-check mb-1">
+                        <input class="form-check-input" type="checkbox" id="flt-group"
+                               checked="@Opt.Default.FilterGroupStacks" @onchange="@(e => SaveBool(v => Opt.Default.FilterGroupStacks = v, (bool)(e.Value ?? false)))" />
+                        <label class="form-check-label small" for="flt-group"
+                               title="Files sharing a value in Browse's group namespace become one card; the decision applies to all of them.">
+                            Decide <code>@(string.IsNullOrWhiteSpace(Opt.Default.BrowseGroupNamespace) ? "(no namespace)" : Opt.Default.BrowseGroupNamespace + ":")</code> groups as one
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+                <button class="btn btn-primary" @onclick="Start" disabled="@(Flt.IsLoading || Flt.IsCommitting)">
+                    @(Flt.IsLoading ? "Loading…" : "Start filter")
+                </button>
+                <span class="small text-secondary">Tip: <a href="browse">Browse</a> can also open the filter on its results or selection.</span>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private ElementReference rootRef;
+    private ElementReference stageRef;
+    private DotNetObjectReference<Filter>? selfRef;
+    private string? swipeStageId;
+    private List<KeyValuePair<string, string>> fileServices = new();
+
+    private bool paused;
+    private bool needsFocus = true;
+    private bool deciding;
+    private bool showInfo;
+    private bool muted = true;
+    private bool commitOpen;
+
+    // (label, Hydrus file_sort_type) — the orders that make sense for triage.
+    private static readonly List<KeyValuePair<string, int>> sortOptions = new()
+    {
+        new("Import time", 2),
+        new("Modified time", 14),
+        new("File size", 0),
+        new("Megapixels", 8),
+        new("Duration", 1),
+        new("Filetype", 3),
+        new("Random", 4),
+    };
+
+    private bool ShowOverlay => Flt.IsActive && !paused;
+
+    private bool CanDecide => Flt.Current != null && !Flt.IsCommitting && !commitOpen && !deciding;
+
+    private string ProgressPercent =>
+        (Flt.Units.Count == 0 ? 0 : 100.0 * Flt.DecidedCount / Flt.Units.Count)
+            .ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Flt.Changed += OnChanged;
+
+        // Best effort: the picker is convenience, the page works without it.
+        try { fileServices = await Hatate.App.hydrusApi.GetFileServicesAsync(); } catch { }
+    }
+
+    private async void OnChanged() => await InvokeAsync(StateHasChanged);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!ShowOverlay)
+        {
+            return;
+        }
+
+        // The stage element is recreated whenever it leaves the DOM (finish screen,
+        // leaving and resuming), so re-attach the swipe handlers to each new one.
+        if (Flt.Current != null && stageRef.Id != swipeStageId)
+        {
+            selfRef ??= DotNetObjectReference.Create(this);
+
+            try
+            {
+                await JS.InvokeVoidAsync("nanakoSwipe.attach", stageRef, selfRef);
+                swipeStageId = stageRef.Id;
+            }
+            catch { }
+        }
+
+        if (needsFocus)
+        {
+            needsFocus = false;
+
+            try { await rootRef.FocusAsync(); } catch { }
+        }
+    }
+
+    /// <summary>Called by js/nanako.js after a completed swipe has animated the card away.</summary>
+    [JSInvokable]
+    public async Task<bool> OnSwipe(string action)
+    {
+        bool accepted = false;
+
+        await InvokeAsync(() =>
+        {
+            if (CanDecide)
+            {
+                accepted = Flt.Decide(ToDecision(action));
+            }
+        });
+
+        return accepted;
+    }
+
+    private async Task DecideAsync(Decision decision)
+    {
+        if (!CanDecide)
+        {
+            return;
+        }
+
+        // Guard against a second key press deciding the next card mid-animation.
+        deciding = true;
+
+        try
+        {
+            try { await JS.InvokeVoidAsync("nanakoSwipe.fling", stageRef, ToAction(decision)); } catch { }
+
+            Flt.Decide(decision);
+        }
+        finally
+        {
+            deciding = false;
+        }
+    }
+
+    private void Undo()
+    {
+        if (!deciding)
+        {
+            Flt.Undo();
+        }
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.CtrlKey || e.AltKey || e.MetaKey)
+        {
+            return;
+        }
+
+        if (commitOpen)
+        {
+            if (e.Key == "Escape")
+            {
+                CloseCommit();
+            }
+
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case "ArrowRight": case "a": case "A": await DecideAsync(Decision.Archive); break;
+            case "ArrowLeft": case "d": case "D": case "Delete": await DecideAsync(Decision.Delete); break;
+            case "ArrowUp": case "s": case "S": await DecideAsync(Decision.Skip); break;
+            case "z": case "Z": case "Backspace": Undo(); break;
+            case "i": case "I": showInfo = !showInfo; break;
+            case ".": case "PageDown": Flt.MovePage(1); break;
+            case ",": case "PageUp": Flt.MovePage(-1); break;
+            case "Enter": OpenCommit(); break;
+            case "Escape": Pause(); break;
+        }
+    }
+
+    private void OpenCommit()
+    {
+        if (Flt.DecidedCount > 0)
+        {
+            commitOpen = true;
+        }
+    }
+
+    private void CloseCommit()
+    {
+        commitOpen = false;
+        needsFocus = true;
+    }
+
+    private async Task Commit()
+    {
+        if (await Flt.CommitAsync())
+        {
+            commitOpen = false;
+            needsFocus = true;
+        }
+    }
+
+    private void Pause()
+    {
+        paused = true;
+        commitOpen = false;
+    }
+
+    private void Resume()
+    {
+        paused = false;
+        needsFocus = true;
+    }
+
+    private async Task Discard()
+    {
+        if (Flt.HasPendingWrites && !await Confirm(
+                $"Discard this session? {Flt.ArchiveFileCount} archive and {Flt.DeleteFileCount} delete decision(s) haven't been committed."))
+        {
+            return;
+        }
+
+        Flt.End();
+    }
+
+    private async Task Start()
+    {
+        if (Flt.HasPendingWrites && !await Confirm("Start a new session? The current one has uncommitted decisions, which will be discarded."))
+        {
+            return;
+        }
+
+        await Flt.StartFromQueryAsync();
+
+        if (Flt.IsActive)
+        {
+            paused = false;
+            showInfo = false;
+            needsFocus = true;
+        }
+    }
+
+    private async Task RevertLastCommit()
+    {
+        if (await Confirm("Undo the last commit? Archived files go back to the inbox and deleted files are restored from the Hydrus trash."))
+        {
+            await Flt.RevertLastCommitAsync();
+        }
+    }
+
+    private async Task ToggleMute()
+    {
+        try { muted = await JS.InvokeAsync<bool>("nanakoSwipe.toggleMute", stageRef); } catch { }
+    }
+
+    private async Task<bool> Confirm(string message)
+    {
+        try { return await JS.InvokeAsync<bool>("confirm", message); } catch { return false; }
+    }
+
+    private static Decision ToDecision(string action) => action switch
+    {
+        "archive" => Decision.Archive,
+        "delete" => Decision.Delete,
+        "skip" => Decision.Skip,
+        _ => Decision.None,
+    };
+
+    private static string ToAction(Decision decision) => decision switch
+    {
+        Decision.Archive => "archive",
+        Decision.Delete => "delete",
+        _ => "skip",
+    };
+
+    private static string FormatTime(long? unixSeconds) =>
+        unixSeconds is long s
+            ? DateTimeOffset.FromUnixTimeSeconds(s).ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+            : "—";
+
+    private void SaveString(Action<string> setter, ChangeEventArgs e)
+    {
+        setter(((string?)e.Value ?? "").Trim());
+        Opt.Default.Save();
+    }
+
+    private void SaveInt(Action<int> setter, ChangeEventArgs e, int fallback)
+    {
+        setter(int.TryParse((string?)e.Value, out int v) ? v : fallback);
+        Opt.Default.Save();
+    }
+
+    private void SaveBool(Action<bool> setter, bool value)
+    {
+        setter(value);
+        Opt.Default.Save();
+    }
+
+    public void Dispose()
+    {
+        Flt.Changed -= OnChanged;
+        selfRef?.Dispose();
+    }
+}
