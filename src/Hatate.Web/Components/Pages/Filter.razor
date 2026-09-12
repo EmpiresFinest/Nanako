@@ -16,7 +16,14 @@
             <span class="flt-count archive" title="Files marked archive">@Flt.ArchiveFileCount</span>
             <span class="flt-count delete" title="Files marked delete">@Flt.DeleteFileCount</span>
             <span class="flt-count skip" title="Cards skipped">@Flt.SkipCount</span>
-            <button class="flt-icon ms-auto @(showInfo ? "on" : "")" title="Details (I)" @onclick="() => showInfo = !showInfo">ⓘ</button>
+            <span class="flt-spacer"></span>
+            @if (showInfo && Flt.Current?.Current is { } shown)
+            {
+                <span class="flt-meta" title="@shown.Width×@shown.Height · @shown.PrettySize · @shown.Mime">
+                    @shown.Width×@shown.Height · @shown.PrettySize · <span class="font-monospace">@shown.Mime</span>@(shown.PrettyDuration != null ? $" · {shown.PrettyDuration}" : "")@(shown.HasAudio ? " · 🔊" : "")
+                </span>
+            }
+            <button class="flt-icon @(showInfo ? "on" : "")" title="Details (I)" @onclick="() => showInfo = !showInfo">ⓘ</button>
             <button class="btn btn-sm btn-primary" title="Review and commit (Enter)" @onclick="OpenCommit"
                     disabled="@(Flt.DecidedCount == 0 || Flt.IsCommitting)">
                 @(Flt.IsCommitting ? "Committing…" : "Commit")
@@ -69,8 +76,8 @@
 
                 @if (showInfo)
                 {
+                    @* Dimensions / size / type are in the top bar; this panel holds the rest. *@
                     <div class="flt-info">
-                        <div>@f.Width×@f.Height · @f.PrettySize · <span class="font-monospace">@f.Mime</span>@(f.PrettyDuration != null ? $" · {f.PrettyDuration}" : "")@(f.HasAudio ? " · 🔊" : "")</div>
                         <div class="text-secondary">
                             imported @FormatTime(f.TimeImported) · file @f.FileId ·
                             <a href="@($"file/browse/{f.FileId}")" target="_blank" rel="noopener">open original</a>

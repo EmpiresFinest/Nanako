@@ -190,6 +190,23 @@
     opacity: 0.3;
 }
 
+/* ---- Details (ⓘ): dimensions / size / type go in the top bar; import time and tags
+   go in .flt-info — docked beside the image on wide screens, overlaid above the
+   pager on phones where there's no room at the side. ---- */
+.flt-spacer {
+    flex: 1 1 auto;
+}
+
+.flt-meta {
+    min-width: 0;
+    overflow: hidden;
+    color: #aab2bf;
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .flt-info {
     position: absolute;
     left: 0.5rem;
@@ -205,6 +222,31 @@
     touch-action: pan-y;
     user-select: text;
     -webkit-user-select: text;
+}
+
+@media (min-width: 900px) {
+    .flt-info {
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: auto;
+        width: 19rem;
+        max-height: none;
+        border-width: 0 0 0 1px;
+        border-radius: 0;
+        background: rgba(20, 23, 28, 0.94);
+    }
+
+    /* Shrink the image area so the docked panel never covers the picture. */
+    .flt-stage:has(.flt-info) .flt-card { right: 19rem; }
+    .flt-stage:has(.flt-info) .flt-badges { right: 19.5rem; }
+    .flt-stage:has(.flt-info) .flt-pager { left: calc(50% - 9.5rem); }
+}
+
+@media (max-width: 640.98px) {
+    /* Narrow top bar: the details summary drops onto its own line. */
+    .flt-top { flex-wrap: wrap; }
+    .flt-meta { order: 10; flex-basis: 100%; }
 }
 
 .flt-tags {

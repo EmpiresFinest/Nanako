@@ -26,7 +26,7 @@ Press **Start filter**. Files already in the Hydrus trash are never included.
 | Skip | Swipe up | <kbd>↑</kbd> or <kbd>S</kbd> | ↑ Skip |
 | Undo | — | <kbd>Z</kbd> or <kbd>Backspace</kbd> | ↶ Undo |
 | Previous / next page of a comic | ‹ › | <kbd>,</kbd> / <kbd>.</kbd> | |
-| Show details and tags | ⓘ | <kbd>I</kbd> | |
+| Show details — size, dimensions and type in the top bar; tags beside the image | ⓘ | <kbd>I</kbd> | |
 | Review and commit | Commit | <kbd>Enter</kbd> | |
 | Leave (decisions are kept) | ✕ | <kbd>Esc</kbd> | |
 
