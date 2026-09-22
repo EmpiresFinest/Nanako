@@ -1,5 +1,6 @@
-@page "/filter"
+﻿@page "/filter"
 @inject FilterService Flt
+@inject Hatate.Tagging.ILocalTagger Tagger
 @inject IJSRuntime JS
 @implements IDisposable
 @using Opt = Hatate.Properties.Settings
@@ -9,6 +10,9 @@
 
 @if (ShowOverlay)
 {
+    var unit = Flt.Current;
+    var f = unit?.Current;
+
     <div class="flt" tabindex="0" @ref="rootRef" @onkeydown="OnKeyDown">
         <div class="flt-top">
             <button class="flt-icon" title="Leave the filter (Esc) — your decisions are kept" @onclick="Pause">✕</button>
@@ -16,13 +20,18 @@
             <span class="flt-count archive" title="Files marked archive">@Flt.ArchiveFileCount</span>
             <span class="flt-count delete" title="Files marked delete">@Flt.DeleteFileCount</span>
             <span class="flt-count skip" title="Cards skipped">@Flt.SkipCount</span>
-            <span class="flt-spacer"></span>
-            @if (showInfo && Flt.Current?.Current is { } shown)
+            @if (unit is { PendingTags.Count: > 0 })
             {
-                <span class="flt-meta" title="@shown.Width×@shown.Height · @shown.PrettySize · @shown.Mime">
-                    @shown.Width×@shown.Height · @shown.PrettySize · <span class="font-monospace">@shown.Mime</span>@(shown.PrettyDuration != null ? $" · {shown.PrettyDuration}" : "")@(shown.HasAudio ? " · 🔊" : "")
+                <span class="flt-count tag" title="Tags queued for this card">@unit.PendingTags.Count</span>
+            }
+            <span class="flt-spacer"></span>
+            @if (showInfo && f is not null)
+            {
+                <span class="flt-meta" title="@f.Width×@f.Height · @f.PrettySize · @f.Mime">
+                    @f.Width×@f.Height · @f.PrettySize · <span class="font-monospace">@f.Mime</span>@(f.PrettyDuration != null ? $" · {f.PrettyDuration}" : "")@(f.HasAudio ? " · 🔊" : "")
                 </span>
             }
+            <button class="flt-icon flt-side-toggle @(sideOpen ? "on" : "")" title="Tags (T)" @onclick="ToggleSide">🏷</button>
             <button class="flt-icon @(showInfo ? "on" : "")" title="Details (I)" @onclick="() => showInfo = !showInfo">ⓘ</button>
             <button class="btn btn-sm btn-primary" title="Review and commit (Enter)" @onclick="OpenCommit"
                     disabled="@(Flt.DecidedCount == 0 || Flt.IsCommitting)">
@@ -31,59 +40,183 @@
         </div>
         <div class="flt-bar"><div style="width:@ProgressPercent%;"></div></div>
 
-        @if (Flt.Current is { } unit)
-        {
-            var f = unit.Current;
+        <div class="flt-main">
+            @if (unit is not null && f is not null)
+            {
+                <div class="flt-stage" @ref="stageRef">
+                    <div class="flt-card" @key="unit">
+                        @if (f.IsVideo)
+                        {
+                            <video src="@($"file/browse/{f.FileId}")" autoplay loop playsinline muted="@muted" @key="f.FileId"></video>
+                        }
+                        else
+                        {
+                            <img src="@($"img/filter/{f.FileId}")" alt="file @f.FileId" draggable="false" @key="f.FileId" />
+                        }
+                        <span class="flt-stamp archive">ARCHIVE</span>
+                        <span class="flt-stamp delete">DELETE</span>
+                        <span class="flt-stamp skip">SKIP</span>
+                    </div>
 
-            <div class="flt-stage" @ref="stageRef">
-                <div class="flt-card" @key="unit">
-                    @if (f.IsVideo)
+                    <div class="flt-badges">
+                        @if (unit.IsStack)
+                        {
+                            <span class="flt-chip">▤ @unit.Files.Count · @unit.Group.Key</span>
+                        }
+                        @if (!f.IsInbox)
+                        {
+                            <span class="flt-chip" title="Archiving this file changes nothing">already archived</span>
+                        }
+                        @if (f.IsVideo)
+                        {
+                            <button class="flt-chip flt-chip-btn" @onclick="ToggleMute">@(muted ? "🔇 tap for sound" : "🔊 sound on")</button>
+                        }
+                    </div>
+
+                    @if (unit.IsStack)
                     {
-                        <video src="@($"file/browse/{f.FileId}")" autoplay loop playsinline muted="@muted" @key="f.FileId"></video>
+                        <div class="flt-pager">
+                            <button title="Previous page (,)" @onclick="() => Flt.MovePage(-1)" disabled="@(unit.PageIndex <= 0)">‹</button>
+                            <span>page @(unit.PageIndex + 1) / @unit.Files.Count</span>
+                            <button title="Next page (.)" @onclick="() => Flt.MovePage(1)" disabled="@(unit.PageIndex >= unit.Files.Count - 1)">›</button>
+                        </div>
+                    }
+                </div>
+
+                @if (Flt.Next is { } next && !next.Current.IsVideo)
+                {
+                    @* Warm the browser cache so the next swipe shows its image instantly. *@
+                    <img class="flt-preload" src="@($"img/filter/{next.Current.FileId}")" alt="" aria-hidden="true" />
+                }
+            }
+            else
+            {
+                <div class="flt-done">
+                    <div class="fs-4 mb-1">All @Flt.Units.Count reviewed</div>
+                    <div class="text-secondary mb-3">
+                        @Flt.ArchiveFileCount to archive · @Flt.DeleteFileCount to delete · @Flt.SkipCount skipped
+                    </div>
+                    <div class="d-flex gap-2 justify-content-center">
+                        <button class="btn btn-outline-secondary" @onclick="Undo">↶ Undo last</button>
+                        <button class="btn btn-primary" @onclick="OpenCommit" disabled="@Flt.IsCommitting">Review &amp; commit</button>
+                    </div>
+                </div>
+            }
+
+            @* ---- Tag panel: always there on a wide screen, a sheet on a phone ---- *@
+            <aside class="flt-side @(sideOpen ? "open" : "")">
+                <div class="flt-side-head">
+                    <span class="fw-semibold">Tags</span>
+                    @if (unit is { PendingTags.Count: > 0 })
+                    {
+                        <span class="small text-secondary">@unit.PendingTags.Count queued</span>
+                    }
+                    <button class="flt-icon flt-side-toggle ms-auto" title="Hide" @onclick="() => sideOpen = false">✕</button>
+                </div>
+
+                <div class="flt-tagbox">
+                    <input class="form-control form-control-sm" placeholder="add a tag…" aria-label="Add a tag"
+                           autocomplete="off" spellcheck="false" @ref="tagInputRef" value="@tagText"
+                           @oninput="OnTagInput" @onkeydown="TagKeyDown" @onkeydown:stopPropagation="true" disabled="@(unit is null)" />
+                    @if (suggestions.Count > 0)
+                    {
+                        <div class="flt-suggest">
+                            @for (int i = 0; i < suggestions.Count; i++)
+                            {
+                                var suggestion = suggestions[i];
+                                var index = i;
+                                <button class="flt-suggest-item @(index == suggestIndex ? "active" : "")" @onclick="() => AddTag(suggestion.Key)">
+                                    <span class="flt-suggest-tag">@suggestion.Key</span>
+                                    <span class="text-secondary">@suggestion.Value</span>
+                                </button>
+                            }
+                        </div>
+                    }
+                </div>
+                <div class="flt-hint">
+                    <kbd>Enter</kbd> adds · <kbd>Enter</kbd> on an empty box archives · <kbd>Esc</kbd> back to the image
+                </div>
+
+                @if (unit is { PendingTags.Count: > 0 })
+                {
+                    <div class="flt-chips">
+                        @foreach (var pending in unit.PendingTags.ToList())
+                        {
+                            var tag = pending;
+                            <span class="flt-pending @(tag.FromAi ? "ai" : "")"
+                                  title="@(tag.FromAi ? $"AI suggestion ({tag.Confidence:0.00}) — goes to the AI tag service" : "typed")">
+                                @tag.Tag
+                                <button title="Remove" @onclick="() => Flt.RemoveTag(unit, tag.Tag)">✕</button>
+                            </span>
+                        }
+                    </div>
+                    <button class="btn btn-sm btn-outline-secondary w-100 mb-2" @onclick="() => Flt.ClearTags(unit)">Clear queued tags</button>
+                }
+
+                <button class="btn btn-sm btn-outline-primary w-100" @onclick="ScanAi" disabled="@(unit is null || Flt.IsScanning || Flt.IsCommitting)">
+                    @(Flt.IsScanning ? "Scanning…" : "✨ AI scan (G)")
+                </button>
+                @if (Flt.ScanMessage is { } scan)
+                {
+                    <div class="small text-secondary mt-1">@scan</div>
+                }
+
+                <details class="flt-details">
+                    <summary>AI options</summary>
+                    <label class="form-label small fw-bold mb-1 mt-2" for="flt-model">Model</label>
+                    @if (Tagger.AvailableModels.Count == 0)
+                    {
+                        <div class="small text-secondary">No model installed — <a href="settings">Settings → AI tagging</a>.</div>
                     }
                     else
                     {
-                        <img src="@($"img/filter/{f.FileId}")" alt="file @f.FileId" draggable="false" @key="f.FileId" />
+                        <select id="flt-model" class="form-select form-select-sm" value="@ActiveModel"
+                                @onchange="@(e => SaveString(v => Opt.Default.AiTaggerModel = v, e))">
+                            @foreach (var model in Tagger.AvailableModels)
+                            {
+                                <option value="@model.FolderName">@model.Name</option>
+                            }
+                        </select>
+                        <div class="form-text">Used everywhere the local tagger runs.</div>
                     }
-                    <span class="flt-stamp archive">ARCHIVE</span>
-                    <span class="flt-stamp delete">DELETE</span>
-                    <span class="flt-stamp skip">SKIP</span>
-                </div>
-
-                <div class="flt-badges">
-                    @if (unit.IsStack)
-                    {
-                        <span class="flt-chip">▤ @unit.Files.Count · @unit.Group.Key</span>
-                    }
-                    @if (!f.IsInbox)
-                    {
-                        <span class="flt-chip" title="Archiving this file changes nothing">already archived</span>
-                    }
-                    @if (f.IsVideo)
-                    {
-                        <button class="flt-chip flt-chip-btn" @onclick="ToggleMute">@(muted ? "🔇 tap for sound" : "🔊 sound on")</button>
-                    }
-                </div>
-
-                @if (unit.IsStack)
-                {
-                    <div class="flt-pager">
-                        <button title="Previous page (,)" @onclick="() => Flt.MovePage(-1)" disabled="@(unit.PageIndex <= 0)">‹</button>
-                        <span>page @(unit.PageIndex + 1) / @unit.Files.Count</span>
-                        <button title="Next page (.)" @onclick="() => Flt.MovePage(1)" disabled="@(unit.PageIndex >= unit.Files.Count - 1)">›</button>
+                    <div class="form-check mt-2">
+                        <input class="form-check-input" type="checkbox" id="flt-ai-whitelist" checked="@Opt.Default.FilterAiApplyWhitelist"
+                               @onchange="@(e => SaveBool(v => Opt.Default.FilterAiApplyWhitelist = v, (bool)(e.Value ?? false)))" />
+                        <label class="form-check-label small" for="flt-ai-whitelist">
+                            Apply the AI whitelist
+                        </label>
+                        <div class="form-text">Off shows every tag above the model's threshold.</div>
                     </div>
-                }
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="flt-ai-auto" checked="@Opt.Default.FilterAutoAiScan"
+                               @onchange="@(e => SaveBool(v => Opt.Default.FilterAutoAiScan = v, (bool)(e.Value ?? false)))" />
+                        <label class="form-check-label small" for="flt-ai-auto">Scan every card automatically</label>
+                    </div>
+                </details>
 
-                @if (showInfo)
+                <details class="flt-details">
+                    <summary>Tag service</summary>
+                    <select class="form-select form-select-sm mt-2" value="@Opt.Default.FilterTagServiceKey"
+                            @onchange="@(e => SaveString(v => Opt.Default.FilterTagServiceKey = v, e))">
+                        <option value="">— default (Browse / destination) —</option>
+                        @foreach (var service in tagServices)
+                        {
+                            <option value="@service.Value">@service.Key</option>
+                        }
+                    </select>
+                    <div class="form-text">Typed tags go here; AI suggestions always go to the AI tag service.</div>
+                </details>
+
+                @if (f is not null)
                 {
-                    @* Dimensions / size / type are in the top bar; this panel holds the rest. *@
-                    <div class="flt-info">
+                    <div class="flt-file">
                         <div class="text-secondary">
                             imported @FormatTime(f.TimeImported) · file @f.FileId ·
                             <a href="@($"file/browse/{f.FileId}")" target="_blank" rel="noopener">open original</a>
                         </div>
                         @if (f.AllTags.Count > 0)
                         {
+                            <div class="flt-side-title">On this file</div>
                             <div class="flt-tags">
                                 @foreach (var tag in f.AllTags.OrderBy(t => t, StringComparer.OrdinalIgnoreCase).Take(100))
                                 {
@@ -93,27 +226,8 @@
                         }
                     </div>
                 }
-            </div>
-
-            @if (Flt.Next is { } next && !next.Current.IsVideo)
-            {
-                @* Warm the browser cache so the next swipe shows its image instantly. *@
-                <img class="flt-preload" src="@($"img/filter/{next.Current.FileId}")" alt="" aria-hidden="true" />
-            }
-        }
-        else
-        {
-            <div class="flt-done">
-                <div class="fs-4 mb-1">All @Flt.Units.Count reviewed</div>
-                <div class="text-secondary mb-3">
-                    @Flt.ArchiveFileCount to archive · @Flt.DeleteFileCount to delete · @Flt.SkipCount skipped
-                </div>
-                <div class="d-flex gap-2 justify-content-center">
-                    <button class="btn btn-outline-secondary" @onclick="Undo">↶ Undo last</button>
-                    <button class="btn btn-primary" @onclick="OpenCommit" disabled="@Flt.IsCommitting">Review &amp; commit</button>
-                </div>
-            </div>
-        }
+            </aside>
+        </div>
 
         <div class="flt-bottom">
             <button class="flt-btn delete" title="Delete (← or D)" @onclick="() => DecideAsync(Decision.Delete)" disabled="@(!CanDecide)"><b>✕</b><span>Delete</span></button>
@@ -125,6 +239,7 @@
         @if (commitOpen)
         {
             var deleteUnits = Flt.Units.Take(Flt.Index).Where(u => u.Decision == Decision.Delete).ToList();
+            var statusFiles = Flt.StatusTagFileCount();
 
             <div class="flt-sheet-backdrop" @onclick="CloseCommit">
                 <div class="flt-sheet" @onclick:stopPropagation="true">
@@ -136,6 +251,22 @@
                         <li><strong class="text-success">@Flt.ArchiveFileCount</strong> file(s) archived</li>
                         <li><strong class="text-danger">@Flt.DeleteFileCount</strong> file(s) moved to the Hydrus trash</li>
                         <li>@Flt.SkipCount skipped — left untouched</li>
+                        @if (Flt.TaggedFileCount > 0)
+                        {
+                            <li><strong>@Flt.TaggedFileCount</strong> file(s) tagged (@Flt.TaggedCardCount card(s))</li>
+                        }
+                        @if (statusFiles > 0)
+                        {
+                            var statusTags = FilterService.StatusTags();
+
+                            <li>
+                                @statusFiles archived file(s) lose
+                                @for (int i = 0; i < statusTags.Count; i++)
+                                {
+                                    @(i > 0 ? " / " : "")<code>@statusTags[i]</code>
+                                }
+                            </li>
+                        }
                         @if (Flt.RemainingCount > 0)
                         {
                             <li class="text-secondary">@Flt.RemainingCount not reviewed yet — they stay queued</li>
@@ -182,8 +313,9 @@ else
     <p class="text-secondary small mb-3">
         Hydrus-style inbox triage that works on a phone. Files come up one at a time:
         <strong>swipe right</strong> (→ or A) to archive, <strong>swipe left</strong> (← or D) to delete,
-        <strong>swipe up</strong> (↑ or S) to skip, <strong>Z</strong> to undo. Decisions are only queued —
-        nothing is written to Hydrus until you press <strong>Commit</strong>, and deleted files go to the Hydrus trash.
+        <strong>swipe up</strong> (↑ or S) to skip, <strong>Z</strong> to undo. Tag as you go in the side panel.
+        Decisions and tags are only queued — nothing is written to Hydrus until you press <strong>Commit</strong>,
+        and deleted files go to the Hydrus trash.
     </p>
 
     @if (Flt.LastCommitSummary != null)
@@ -205,6 +337,10 @@ else
                     <div class="small text-secondary">
                         @Flt.SourceLabel · @Flt.DecidedCount of @Flt.Units.Count reviewed ·
                         @Flt.ArchiveFileCount to archive · @Flt.DeleteFileCount to delete
+                        @if (Flt.TaggedFileCount > 0)
+                        {
+                            <text> · @Flt.TaggedFileCount to tag</text>
+                        }
                     </div>
                 </div>
                 <div class="ms-auto d-flex gap-2">
@@ -229,7 +365,7 @@ else
         </div>
     }
 
-    <div class="card">
+    <div class="card mb-3">
         <div class="card-header">New session</div>
         <div class="card-body">
             <div class="row g-2">
@@ -297,21 +433,64 @@ else
             </div>
         </div>
     </div>
+
+    <div class="card">
+        <div class="card-header">While filtering</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-5">
+                    <label class="form-label small fw-bold" for="flt-tagservice">Tag service for typed tags</label>
+                    <select id="flt-tagservice" class="form-select form-select-sm"
+                            value="@Opt.Default.FilterTagServiceKey" @onchange="@(e => SaveString(v => Opt.Default.FilterTagServiceKey = v, e))">
+                        <option value="">— default (Browse / destination) —</option>
+                        @foreach (var service in tagServices)
+                        {
+                            <option value="@service.Value">@service.Key</option>
+                        }
+                    </select>
+                    <div class="form-text">AI suggestions always go to the AI tag service instead.</div>
+                </div>
+                <div class="col-md-7">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="flt-statustags" checked="@Opt.Default.FilterRemoveStatusTagsOnArchive"
+                               @onchange="@(e => SaveBool(v => Opt.Default.FilterRemoveStatusTagsOnArchive = v, (bool)(e.Value ?? false)))" />
+                        <label class="form-check-label small" for="flt-statustags">
+                            Remove <code>@Opt.Default.ProcessingTag</code> and <code>@Opt.Default.NotfoundTag</code> from files I archive
+                        </label>
+                    </div>
+                    <div class="form-text">
+                        A file you've triaged has left the tagging queue, so its status tags are stale. Cleared from every
+                        <strong>local</strong> tag service holding them, on commit, for archived files only.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
 }
 
 @code {
     private ElementReference rootRef;
     private ElementReference stageRef;
+    private ElementReference tagInputRef;
     private DotNetObjectReference<Filter>? selfRef;
     private string? swipeStageId;
     private List<KeyValuePair<string, string>> fileServices = new();
+    private List<KeyValuePair<string, string>> tagServices = new();
 
     private bool paused;
     private bool needsFocus = true;
+    private bool tagNeedsFocus;
     private bool deciding;
     private bool showInfo;
+    private bool sideOpen;
     private bool muted = true;
     private bool commitOpen;
+
+    private string tagText = "";
+    private List<KeyValuePair<string, int>> suggestions = new();
+    private int suggestIndex = -1;
+    private CancellationTokenSource? suggestCts;
+    private FilterService.FilterUnit? autoScanned;
 
     // (label, Hydrus file_sort_type) — the orders that make sense for triage.
     private static readonly List<KeyValuePair<string, int>> sortOptions = new()
@@ -329,6 +508,11 @@ else
 
     private bool CanDecide => Flt.Current != null && !Flt.IsCommitting && !commitOpen && !deciding;
 
+    private string ActiveModel =>
+        !string.IsNullOrEmpty(Opt.Default.AiTaggerModel) && Tagger.AvailableModels.Any(m => m.FolderName == Opt.Default.AiTaggerModel)
+            ? Opt.Default.AiTaggerModel
+            : (Tagger.AvailableModels.Count > 0 ? Tagger.AvailableModels[0].FolderName : "");
+
     private string ProgressPercent =>
         (Flt.Units.Count == 0 ? 0 : 100.0 * Flt.DecidedCount / Flt.Units.Count)
             .ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
@@ -337,8 +521,9 @@ else
     {
         Flt.Changed += OnChanged;
 
-        // Best effort: the picker is convenience, the page works without it.
+        // Best effort: the pickers are convenience, the page works without them.
         try { fileServices = await Hatate.App.hydrusApi.GetFileServicesAsync(); } catch { }
+        try { tagServices = await Hatate.App.hydrusApi.GetTagServicesAsync(); } catch { }
     }
 
     private async void OnChanged() => await InvokeAsync(StateHasChanged);
@@ -364,11 +549,24 @@ else
             catch { }
         }
 
-        if (needsFocus)
+        if (tagNeedsFocus)
+        {
+            tagNeedsFocus = false;
+
+            try { await tagInputRef.FocusAsync(); } catch { }
+        }
+        else if (needsFocus)
         {
             needsFocus = false;
 
             try { await rootRef.FocusAsync(); } catch { }
+        }
+
+        // Scan each new card once when auto-scan is on.
+        if (Opt.Default.FilterAutoAiScan && Flt.Current is { } current && current != autoScanned && !Flt.IsScanning)
+        {
+            autoScanned = current;
+            _ = Flt.ScanCurrentAsync();
         }
     }
 
@@ -404,6 +602,7 @@ else
             try { await JS.InvokeVoidAsync("nanakoSwipe.fling", stageRef, ToAction(decision)); } catch { }
 
             Flt.Decide(decision);
+            ResetSuggestions();
         }
         finally
         {
@@ -443,12 +642,138 @@ else
             case "ArrowUp": case "s": case "S": await DecideAsync(Decision.Skip); break;
             case "z": case "Z": case "Backspace": Undo(); break;
             case "i": case "I": showInfo = !showInfo; break;
+            case "t": case "T": FocusTags(); break;
+            case "g": case "G": await ScanAi(); break;
             case ".": case "PageDown": Flt.MovePage(1); break;
             case ",": case "PageUp": Flt.MovePage(-1); break;
             case "Enter": OpenCommit(); break;
             case "Escape": Pause(); break;
         }
     }
+
+    /* ----- tagging ----- */
+
+    private void FocusTags()
+    {
+        sideOpen = true;
+        tagNeedsFocus = true;
+    }
+
+    private void ToggleSide()
+    {
+        sideOpen = !sideOpen;
+        tagNeedsFocus = sideOpen;
+    }
+
+    private async Task OnTagInput(ChangeEventArgs e)
+    {
+        tagText = (string?)e.Value ?? "";
+        suggestIndex = -1;
+
+        suggestCts?.Cancel();
+
+        string term = tagText.Trim();
+
+        if (term.Length < 2)
+        {
+            suggestions = new();
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        suggestCts = cts;
+
+        try
+        {
+            // Debounce: one Hydrus lookup per pause in typing, not per keystroke.
+            await Task.Delay(180, cts.Token);
+
+            var found = await Hatate.App.hydrusApi.SearchTagsAsync(term, FilterService.ResolveTagServiceKey());
+
+            if (!cts.IsCancellationRequested)
+            {
+                suggestions = found.Take(10).ToList();
+                StateHasChanged();
+            }
+        }
+        catch (TaskCanceledException) { }
+        catch { }
+    }
+
+    private async Task TagKeyDown(KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "Enter":
+                if (suggestIndex >= 0 && suggestIndex < suggestions.Count)
+                {
+                    AddTag(suggestions[suggestIndex].Key);
+                }
+                else if (!string.IsNullOrWhiteSpace(tagText))
+                {
+                    AddTag(tagText);
+                }
+                else
+                {
+                    // Empty box: the archive hotkey, so tag → Enter → Enter moves on.
+                    await DecideAsync(Decision.Archive);
+                }
+
+                break;
+
+            case "ArrowDown":
+                if (suggestions.Count > 0)
+                {
+                    suggestIndex = Math.Min(suggestIndex + 1, suggestions.Count - 1);
+                }
+
+                break;
+
+            case "ArrowUp":
+                if (suggestions.Count > 0)
+                {
+                    suggestIndex = Math.Max(suggestIndex - 1, 0);
+                }
+
+                break;
+
+            case "Escape":
+                if (suggestions.Count > 0)
+                {
+                    ResetSuggestions();
+                }
+                else
+                {
+                    tagText = "";
+                    needsFocus = true; // back to the card, where the hotkeys live
+                }
+
+                break;
+        }
+    }
+
+    private void AddTag(string tag)
+    {
+        Flt.AddTag(Flt.Current, tag);
+        tagText = "";
+        ResetSuggestions();
+        tagNeedsFocus = true;
+    }
+
+    private void ResetSuggestions()
+    {
+        suggestions = new();
+        suggestIndex = -1;
+        suggestCts?.Cancel();
+    }
+
+    private async Task ScanAi()
+    {
+        sideOpen = true;
+        await Flt.ScanCurrentAsync();
+    }
+
+    /* ----- session ----- */
 
     private void OpenCommit()
     {
@@ -470,6 +795,7 @@ else
         {
             commitOpen = false;
             needsFocus = true;
+            autoScanned = null;
         }
     }
 
@@ -510,6 +836,7 @@ else
             paused = false;
             showInfo = false;
             needsFocus = true;
+            autoScanned = null;
         }
     }
 
@@ -572,6 +899,7 @@ else
     public void Dispose()
     {
         Flt.Changed -= OnChanged;
+        suggestCts?.Cancel();
         selfRef?.Dispose();
     }
 }

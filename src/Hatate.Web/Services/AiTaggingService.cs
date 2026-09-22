@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -77,11 +77,26 @@ namespace Hatate.Web.Services
 		/// the independent AI whitelist/ignoreds. Returns the tags that would be sent
 		/// (sorted by confidence). Empty if no model is installed or the fetch fails.
 		/// </summary>
-		public async Task<IReadOnlyList<PredictedTag>> PredictAsync(Result result, CancellationToken ct = default)
+		public Task<IReadOnlyList<PredictedTag>> PredictAsync(Result result, CancellationToken ct = default)
+		{
+			if (result == null) {
+				return Task.FromResult<IReadOnlyList<PredictedTag>>(Array.Empty<PredictedTag>());
+			}
+
+			return this.PredictForFileAsync(result.HydrusFileId, result.IsVideo, true, ct);
+		}
+
+		/// <summary>
+		/// Predict AI tags for a Hydrus file id directly - the archive/delete filter's "AI
+		/// scan" has a BrowseItem rather than a Result. With applyWhitelist false the AI
+		/// whitelist is bypassed so the model's full output above the threshold shows
+		/// (the ignored list still applies).
+		/// </summary>
+		public async Task<IReadOnlyList<PredictedTag>> PredictForFileAsync(string hydrusFileId, bool isVideo, bool applyWhitelist = true, CancellationToken ct = default)
 		{
 			string model = this.ResolveModel();
 
-			if (result == null || string.IsNullOrEmpty(model) || string.IsNullOrEmpty(result.HydrusFileId)) {
+			if (string.IsNullOrEmpty(model) || string.IsNullOrEmpty(hydrusFileId)) {
 				return Array.Empty<PredictedTag>();
 			}
 
@@ -91,8 +106,8 @@ namespace Hatate.Web.Services
 			// turn out to be undecodable (an unexpected/animated format).
 			IReadOnlyList<PredictedTag> predicted = null;
 
-			if (!result.IsVideo) {
-				byte[] full = await App.hydrusApi.GetFileBytesAsync(result.HydrusFileId);
+			if (!isVideo) {
+				byte[] full = await App.hydrusApi.GetFileBytesAsync(hydrusFileId);
 
 				if (full != null && full.Length > 0) {
 					try {
@@ -106,7 +121,7 @@ namespace Hatate.Web.Services
 			}
 
 			if (predicted == null) {
-				byte[] thumb = await App.hydrusApi.GetThumbnailBytesAsync(result.HydrusFileId);
+				byte[] thumb = await App.hydrusApi.GetThumbnailBytesAsync(hydrusFileId);
 
 				if (thumb == null || thumb.Length == 0) {
 					return Array.Empty<PredictedTag>();
@@ -120,7 +135,7 @@ namespace Hatate.Web.Services
 			// Post-filter through the AI-specific whitelist/ignoreds (loaded fresh so edits
 			// apply immediately).
 			TagFilter filter = TagFilter.LoadFromConfig("ai_alloweds.txt", "ai_ignoreds.txt");
-			bool useWhitelist = Options.Default.AiTaggerUseWhitelist;
+			bool useWhitelist = applyWhitelist && Options.Default.AiTaggerUseWhitelist;
 
 			// Predictions are sorted by confidence descending, so the first time we see a
 			// given namespaced tag is its highest confidence — dedupe on that (the ips

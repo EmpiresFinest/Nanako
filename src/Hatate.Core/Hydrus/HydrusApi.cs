@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -1361,6 +1361,220 @@ namespace Hatate
 		public string LastErrorMessage
 		{
 			get { return this.lastErrorMessage; }
+		}
+
+		/// <summary>
+		/// Tag autocomplete through Hydrus's own tag search, for the tag boxes. Returns
+		/// (tag, count) pairs, most-used first; empty on failure or a blank search.
+		/// </summary>
+		public async Task<List<KeyValuePair<string, int>>> SearchTagsAsync(string search, string tagServiceKey)
+		{
+			var results = new List<KeyValuePair<string, int>>();
+
+			if (string.IsNullOrWhiteSpace(search)) {
+				return results;
+			}
+
+			string route = "/add_tags/search_tags?search=" + System.Uri.EscapeDataString(search.Trim());
+
+			if (!string.IsNullOrEmpty(tagServiceKey)) {
+				route += "&tag_service_key=" + tagServiceKey;
+			}
+
+			string json = await this.GetRequestAsync(route);
+
+			if (string.IsNullOrEmpty(json)) {
+				return results;
+			}
+
+			try {
+				JObject parsed = JObject.Parse(json);
+
+				if (parsed["tags"] is JArray tags) {
+					foreach (JObject tag in tags.OfType<JObject>()) {
+						string value = (string)tag["value"];
+
+						if (!string.IsNullOrEmpty(value)) {
+							results.Add(new KeyValuePair<string, int>(value, (int?)tag["count"] ?? 0));
+						}
+					}
+				}
+			} catch {
+				// Unparseable answer: no suggestions rather than an error.
+			}
+
+			return results.OrderByDescending(t => t.Value).ToList();
+		}
+
+		/// <summary>
+		/// Add tags to MANY files at once on an explicit tag service (batched by 256
+		/// hashes). False if any batch failed.
+		/// </summary>
+		public async Task<bool> AddTagsForFilesToService(IEnumerable<string> fileHashes, IEnumerable<string> tags, string tagServiceKey)
+		{
+			if (string.IsNullOrEmpty(tagServiceKey) || fileHashes == null || tags == null) {
+				return false;
+			}
+
+			List<Tag> tagObjects = tags
+				.Where(t => !string.IsNullOrWhiteSpace(t))
+				.Select(t => new Tag(t.Trim(), true))
+				.ToList();
+
+			List<string> hashes = fileHashes.Where(h => !string.IsNullOrEmpty(h)).Distinct().ToList();
+
+			if (tagObjects.Count == 0 || hashes.Count == 0) {
+				return false;
+			}
+
+			string tagJson = "[" + this.TagsListToString(tagObjects) + "]";
+
+			for (int offset = 0; offset < hashes.Count; offset += 256) {
+				string hashJson = new JArray(hashes.Skip(offset).Take(256)).ToString(Newtonsoft.Json.Formatting.None);
+
+				string postData = @"{
+					""hashes"": " + hashJson + @",
+					""service_keys_to_actions_to_tags"": {
+						""" + tagServiceKey + @""": {
+							""0"": " + tagJson + @"
+						}
+					}
+				}";
+
+				if (await this.PostRequestAsync("/add_tags/add_tags", postData) == null) {
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		/// <summary>
+		/// Remove tags from many files at once, from every LOCAL tag service that actually
+		/// holds them — the batch form of <see cref="RemoveTagFromLocalServices"/>. Reads the
+		/// files' metadata once, then issues one delete per (service, tag) carrying just the
+		/// hashes that have it, so nothing is deleted where it was never present.
+		/// </summary>
+		public async Task<bool> RemoveTagsFromFilesAsync(IEnumerable<string> fileIds, IEnumerable<string> tags)
+		{
+			List<string> wanted = (tags ?? Enumerable.Empty<string>())
+				.Where(t => !string.IsNullOrWhiteSpace(t))
+				.Select(t => t.Trim())
+				.Distinct()
+				.ToList();
+
+			var ids = new JArray();
+
+			foreach (string id in (fileIds ?? Enumerable.Empty<string>()).Distinct()) {
+				if (long.TryParse(id, out long numeric)) {
+					ids.Add(numeric);
+				}
+			}
+
+			if (wanted.Count == 0 || ids.Count == 0) {
+				return true;
+			}
+
+			HashSet<string> localKeys = await this.GetLocalTagServiceKeysAsync();
+
+			if (localKeys.Count == 0) {
+				return true;
+			}
+
+			JArray metas = await this.GetFilesMetadata(ids);
+
+			if (metas == null) {
+				return false;
+			}
+
+			// service key -> tag -> the hashes carrying it in that service.
+			var toDelete = new Dictionary<string, Dictionary<string, List<string>>>();
+
+			foreach (JObject file in metas.OfType<JObject>()) {
+				string hash = (string)file["hash"];
+
+				if (string.IsNullOrEmpty(hash) || !(file["tags"] is JObject services)) {
+					continue;
+				}
+
+				foreach (JProperty service in services.Properties()) {
+					if (!localKeys.Contains(service.Name)) {
+						continue;
+					}
+
+					JArray current = (service.Value as JObject)?.SelectToken("storage_tags.0") as JArray;
+
+					if (current == null) {
+						continue;
+					}
+
+					foreach (JToken token in current) {
+						string tag = (string)token;
+
+						if (tag == null || !wanted.Contains(tag)) {
+							continue;
+						}
+
+						if (!toDelete.TryGetValue(service.Name, out Dictionary<string, List<string>> byTag)) {
+							byTag = new Dictionary<string, List<string>>();
+							toDelete[service.Name] = byTag;
+						}
+
+						if (!byTag.TryGetValue(tag, out List<string> carrying)) {
+							carrying = new List<string>();
+							byTag[tag] = carrying;
+						}
+
+						carrying.Add(hash);
+					}
+				}
+			}
+
+			bool allOk = true;
+
+			foreach (var service in toDelete) {
+				foreach (var entry in service.Value) {
+					string tagJson = "[" + this.TagsListToString(new List<Tag> { new Tag(entry.Key, true) }) + "]";
+
+					for (int offset = 0; offset < entry.Value.Count; offset += 256) {
+						string hashJson = new JArray(entry.Value.Skip(offset).Take(256)).ToString(Newtonsoft.Json.Formatting.None);
+
+						string postData = @"{
+							""hashes"": " + hashJson + @",
+							""service_keys_to_actions_to_tags"": {
+								""" + service.Key + @""": {
+									""1"": " + tagJson + @"
+								}
+							}
+						}";
+
+						if (await this.PostRequestAsync("/add_tags/add_tags", postData) == null) {
+							allOk = false;
+						}
+					}
+				}
+			}
+
+			return allOk;
+		}
+
+		/// <summary>Service keys of the LOCAL tag services — the only ones a delete can act on.</summary>
+		public async Task<HashSet<string>> GetLocalTagServiceKeysAsync()
+		{
+			var keys = new HashSet<string>();
+			JObject services = await this.GetServices();
+
+			if (services != null && services["local_tags"] is JArray local) {
+				foreach (JObject service in local.OfType<JObject>()) {
+					string key = (string)service["service_key"];
+
+					if (!string.IsNullOrEmpty(key)) {
+						keys.Add(key);
+					}
+				}
+			}
+
+			return keys;
 		}
 	}
 

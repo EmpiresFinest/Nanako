@@ -1,6 +1,6 @@
 # Archive/delete filter
 
-The archive/delete filter is Hydrus's inbox-triage filter rebuilt for the browser and designed for phones. Files come up one at a time and you flick each one away: keep it, trash it, or leave it for later.
+The archive/delete filter is Hydrus's inbox-triage filter rebuilt for the browser and designed for phones. Files come up one at a time and you flick each one away: keep it, trash it, or leave it for later — tagging as you go if you like.
 
 Open it from **Archive/Delete** in the sidebar, or from [Browse](browse.md#triaging-results) to work through your current results.
 
@@ -15,6 +15,8 @@ Open it from **Archive/Delete** in the sidebar, or from [Browse](browse.md#triag
 | Decide `title:` groups as one | on | A comic (files sharing a [group namespace](browse.md#grouping-comics-and-multi-page-posts) value) becomes a single card |
 | Preview max edge | 2048 px | Larger still images are shown downscaled so they load quickly; `0` always shows the original |
 
+The **While filtering** card below it sets the [tag service](#tagging-while-you-filter) typed tags go to and whether archiving [clears status tags](#clearing-status-tags-on-archive).
+
 Press **Start filter**. Files already in the Hydrus trash are never included.
 
 ## Deciding
@@ -26,7 +28,9 @@ Press **Start filter**. Files already in the Hydrus trash are never included.
 | Skip | Swipe up | <kbd>↑</kbd> or <kbd>S</kbd> | ↑ Skip |
 | Undo | — | <kbd>Z</kbd> or <kbd>Backspace</kbd> | ↶ Undo |
 | Previous / next page of a comic | ‹ › | <kbd>,</kbd> / <kbd>.</kbd> | |
-| Show details — size, dimensions and type in the top bar; tags beside the image | ⓘ | <kbd>I</kbd> | |
+| Jump to the tag box | 🏷 | <kbd>T</kbd> | |
+| AI scan this card | — | <kbd>G</kbd> | ✨ AI scan |
+| Show size, dimensions and type in the top bar | ⓘ | <kbd>I</kbd> | |
 | Review and commit | Commit | <kbd>Enter</kbd> | |
 | Leave (decisions are kept) | ✕ | <kbd>Esc</kbd> | |
 
@@ -38,26 +42,57 @@ The card follows your finger and shows ARCHIVE, DELETE or SKIP as you drag; let 
 
 Videos play muted — tap the sound chip to unmute. A comic card shows its page count; page through it first if you like, and the decision applies to every page.
 
+## Tagging while you filter
+
+The **tag panel** sits beside the image on a wide screen, and is a sheet you open with 🏷 (or <kbd>T</kbd>) on a phone.
+
+- Start typing and Hydrus suggests matching tags with their counts. <kbd>↓</kbd> and <kbd>↑</kbd> move through the list, <kbd>Enter</kbd> adds the highlighted one, and clicking a suggestion adds it too.
+- <kbd>Enter</kbd> with text in the box adds exactly what you typed, so new tags work as well.
+- **<kbd>Enter</kbd> on an empty box archives the card**, which makes the usual loop `T`, type, <kbd>Enter</kbd>, <kbd>Enter</kbd> — tag it and move on without touching the mouse.
+- <kbd>Esc</kbd> closes the suggestions, and again returns you to the image so the decision keys work.
+
+Queued tags show as chips under the box; ✕ removes one. On a comic card the tags apply to **every page**.
+
+Like the decisions, tags are only queued — they're written by the same **Commit**. Typed tags go to the tag service picked under *While filtering* (falling back to the Browse tag editor's service, then your destination tag service). Cards you delete are never tagged.
+
+## AI scan
+
+**✨ AI scan** (or <kbd>G</kbd>) runs the local [ONNX tagger](ai-tagging.md) on the card you're looking at and queues what it predicts. Its suggestions are green, show their confidence on hover, and are written to the **AI tag service** — the same separation from curated tags the rest of Nanako keeps. Remove any you don't want with ✕.
+
+Under **AI options** in the panel:
+
+| Option | Default | |
+|---|---|---|
+| Model | the one selected in Settings | Switches the active model everywhere the local tagger runs |
+| Apply the AI whitelist | on | Off shows every tag above the model's confidence threshold, not just `character:` / `series:` |
+| Scan every card automatically | off | Runs a scan as each card comes up — handy on a desktop, slower on a big queue |
+
+## Clearing status tags on archive
+
+*Remove `hatate:processing` and `hatate:not found` from files I archive* (in the **While filtering** card) clears those workflow tags from the files a commit archives — once you've triaged a file it has left the tagging queue, so its status tags are stale.
+
+It only touches archived files, only tags they actually carry, and only **local** tag services. The commit sheet tells you how many files it will affect.
+
 ## Nothing is written until you commit
 
 Just like in Hydrus, decisions are only **queued**. Press **Commit** at the top right whenever you like — you don't have to finish the queue first:
 
-1. The review sheet shows how many files will be archived and how many deleted.
+1. The review sheet shows how many files will be archived, deleted, tagged and cleared of status tags.
 2. Every card marked for deletion appears as a thumbnail. **Tap one to keep it** — it becomes a skip.
-3. Press **Commit**, and Nanako archives and trashes the marked files in Hydrus.
+3. Press **Commit**, and Nanako archives, trashes and tags the files in Hydrus.
 
 Committed cards leave the queue and anything you haven't reviewed stays, so you can commit in chunks. Deleted files go to the Hydrus **trash** with the reason *Deleted in Nanako's archive/delete filter*, and can be restored in Hydrus until the trash is emptied.
 
-Changed your mind? Leave the filter (✕) and press **Undo last commit** on the start page: archived files go back to the inbox and deleted files are restored from the trash.
+Changed your mind? Leave the filter (✕) and press **Undo last commit** on the start page: archived files go back to the inbox and deleted files are restored from the trash. Tags that commit wrote stay — remove those in [Browse](browse.md#managing-tags) if you need to.
 
 ## Using it on a phone
 
 Open Nanako in your phone's browser at the same address you use on your computer, and choose **Archive/Delete** from the ☰ menu.
 
-- **Your session is kept on the server.** Locking the screen, switching apps or reloading the page loses nothing — come back and you're on the same card. Uncommitted decisions last until you commit or discard them, or until the container restarts.
+- **Your session is kept on the server.** Locking the screen, switching apps or reloading the page loses nothing — come back and you're on the same card. Uncommitted decisions and tags last until you commit or discard them, or until the container restarts.
 - A lost connection shows a *Reconnecting…* banner at the top of the screen. If the old connection can't be recovered, the page reloads itself and picks up where you were.
 - Big images arrive downscaled (see *Preview max edge*), and the next image loads in advance so swipes feel instant.
 
 ## Permissions
 
-Archiving and deleting need the Hydrus API permission **Import and delete files** — see [API permissions](getting-started.md#api-permissions). If a commit fails, the review sheet explains why and keeps every decision so you can try again.
+Archiving and deleting need the Hydrus API permission **Import and delete files**; tagging needs **Edit file tags** — see [API permissions](getting-started.md#api-permissions). If a commit fails, the review sheet explains why and keeps every decision so you can try again.

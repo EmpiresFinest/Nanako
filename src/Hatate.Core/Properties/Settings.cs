@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using Newtonsoft.Json;
 
@@ -411,6 +411,20 @@ namespace Hatate.Properties
 
 		// Deletion reason recorded in Hydrus for files the filter sends to the trash.
 		public string FilterDeleteReason { get; set; } = "Deleted in Nanako's archive/delete filter";
+
+		// Tag service the filter's tag box writes to. Empty = the Browse tag editor's
+		// service, then the main destination tag service.
+		public string FilterTagServiceKey { get; set; } = "";
+
+		// Remove the workflow status tags (ProcessingTag / NotfoundTag) from files the
+		// filter archives - a triaged file has left the tagging queue.
+		public bool FilterRemoveStatusTagsOnArchive { get; set; } = false;
+
+		// "AI scan" in the filter: whether the AI whitelist applies (off = every tag the
+		// model predicts above its threshold), and whether each card is scanned as it
+		// comes up.
+		public bool FilterAiApplyWhitelist { get; set; } = true;
+		public bool FilterAutoAiScan { get; set; } = false;
 
 		#endregion
 

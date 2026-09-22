@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Hatate;
+using Hatate.Tagging;
 using Newtonsoft.Json.Linq;
 using Options = Hatate.Properties.Settings;
 
@@ -17,12 +18,26 @@ namespace Hatate.Web.Services
 	/// batches. Undo steps back through decisions, and the most recent commit can be reverted
 	/// (unarchive + undelete from the trash).
 	///
+	/// Tags typed (or suggested by the local AI tagger) while filtering queue the same way and
+	/// are written by the same Commit, so triaging and tagging are one pass over the inbox.
+	///
 	/// Singleton so a session survives page reloads — on a phone the Blazor connection drops
 	/// every time the screen locks. Deliberately separate from the tagging workflow.
 	/// </summary>
 	public sealed class FilterService
 	{
 		public enum Decision { None, Archive, Delete, Skip }
+
+		/// <summary>A tag queued for the files of one card, written on Commit.</summary>
+		public sealed class PendingTag
+		{
+			public string Tag { get; set; }
+
+			/// <summary>From the AI scan (goes to the AI tag service) rather than typed.</summary>
+			public bool FromAi { get; set; }
+
+			public double? Confidence { get; set; }
+		}
 
 		/// <summary>One card: a single file, or a stack of files sharing a group value.</summary>
 		public sealed class FilterUnit
@@ -37,6 +52,9 @@ namespace Hatate.Web.Services
 
 			/// <summary>Which file of a stack is on screen.</summary>
 			public int PageIndex { get; set; }
+
+			/// <summary>Tags queued for every file of this card.</summary>
+			public List<PendingTag> PendingTags { get; } = new List<PendingTag>();
 
 			public IReadOnlyList<BrowseService.BrowseItem> Files => this.Group.Files;
 			public bool IsStack => this.Group.IsStack;
@@ -61,14 +79,16 @@ namespace Hatate.Web.Services
 		};
 
 		private readonly BrowseService browse;
+		private readonly AiTaggingService aiTagging;
 		private readonly List<FilterUnit> units = new List<FilterUnit>();
 
 		// Read by the /img/filter endpoint on request threads, hence concurrent.
 		private readonly ConcurrentDictionary<string, BrowseService.BrowseItem> itemsById = new ConcurrentDictionary<string, BrowseService.BrowseItem>();
 
-		public FilterService(BrowseService browse)
+		public FilterService(BrowseService browse, AiTaggingService aiTagging)
 		{
 			this.browse = browse;
+			this.aiTagging = aiTagging;
 		}
 
 		public IReadOnlyList<FilterUnit> Units => this.units;
@@ -82,6 +102,8 @@ namespace Hatate.Web.Services
 		public bool IsActive => this.units.Count > 0;
 		public bool IsLoading { get; private set; }
 		public bool IsCommitting { get; private set; }
+		public bool IsScanning { get; private set; }
+		public string ScanMessage { get; private set; }
 		public string SourceLabel { get; private set; }
 		public string LastError { get; private set; }
 		public string LastCommitSummary { get; private set; }
@@ -93,8 +115,16 @@ namespace Hatate.Web.Services
 		public int DeleteFileCount => this.CountFiles(Decision.Delete);
 		public int SkipCount => this.units.Count(u => u.Decision == Decision.Skip);
 
-		/// <summary>True when a Commit would write something (archive or delete decisions queued).</summary>
-		public bool HasPendingWrites => this.units.Any(u => u.Decision == Decision.Archive || u.Decision == Decision.Delete);
+		/// <summary>Cards carrying queued tags that a Commit would write (deleted ones are skipped).</summary>
+		public int TaggedCardCount => this.units.Count(u => u.Decision != Decision.Delete && u.PendingTags.Count > 0);
+
+		/// <summary>Files that would be tagged on Commit.</summary>
+		public int TaggedFileCount =>
+			this.units.Where(u => u.Decision != Decision.Delete && u.PendingTags.Count > 0).Sum(u => u.Files.Count);
+
+		/// <summary>True when a Commit would write something (a decision or a queued tag).</summary>
+		public bool HasPendingWrites =>
+			this.units.Any(u => u.Decision == Decision.Archive || u.Decision == Decision.Delete || u.PendingTags.Count > 0);
 
 		/// <summary>Raised whenever state changes so the page can re-render.</summary>
 		public event Action Changed;
@@ -187,6 +217,7 @@ namespace Hatate.Web.Services
 			this.itemsById.Clear();
 			this.Index = 0;
 			this.LastCommitSummary = null;
+			this.ScanMessage = null;
 			this.SourceLabel = label;
 
 			foreach (BrowseService.BrowseGroup group in BrowseService.BuildGroups(usable, groupNamespace)) {
@@ -210,6 +241,7 @@ namespace Hatate.Web.Services
 			this.Index = 0;
 			this.SourceLabel = null;
 			this.LastError = null;
+			this.ScanMessage = null;
 			this.Notify();
 		}
 
@@ -228,6 +260,7 @@ namespace Hatate.Web.Services
 
 			this.Current.Decision = decision;
 			this.Index++;
+			this.ScanMessage = null;
 			this.Notify();
 			return true;
 		}
@@ -241,6 +274,7 @@ namespace Hatate.Web.Services
 
 			this.Index--;
 			this.units[this.Index].Decision = Decision.None;
+			this.ScanMessage = null;
 			this.Notify();
 		}
 
@@ -270,15 +304,112 @@ namespace Hatate.Web.Services
 
 		/*
 		============================================
+		Tagging while filtering
+		============================================
+		*/
+
+		/// <summary>Queue a tag for every file of a card. False when it's blank or already queued.</summary>
+		public bool AddTag(FilterUnit unit, string tag, bool fromAi = false, double? confidence = null)
+		{
+			string value = (tag ?? "").Trim();
+
+			if (this.IsCommitting || unit == null || value.Length == 0) {
+				return false;
+			}
+
+			if (unit.PendingTags.Any(t => string.Equals(t.Tag, value, StringComparison.OrdinalIgnoreCase))) {
+				return false;
+			}
+
+			unit.PendingTags.Add(new PendingTag { Tag = value, FromAi = fromAi, Confidence = confidence });
+			this.Notify();
+			return true;
+		}
+
+		public void RemoveTag(FilterUnit unit, string tag)
+		{
+			if (this.IsCommitting || unit == null) {
+				return;
+			}
+
+			unit.PendingTags.RemoveAll(t => string.Equals(t.Tag, tag, StringComparison.OrdinalIgnoreCase));
+			this.Notify();
+		}
+
+		public void ClearTags(FilterUnit unit)
+		{
+			if (this.IsCommitting || unit == null || unit.PendingTags.Count == 0) {
+				return;
+			}
+
+			unit.PendingTags.Clear();
+			this.Notify();
+		}
+
+		/// <summary>
+		/// Run the selected local AI model over the card on screen and queue what it predicts
+		/// (marked as AI, so Commit writes it to the AI tag service). Honors the AI whitelist
+		/// unless FilterAiApplyWhitelist is off. Tags already queued are left alone.
+		/// </summary>
+		public async Task ScanCurrentAsync()
+		{
+			FilterUnit unit = this.Current;
+
+			if (this.IsScanning || this.IsCommitting || unit == null) {
+				return;
+			}
+
+			if (this.aiTagging.ResolveModel() == null) {
+				this.ScanMessage = "No AI model installed — add one under Settings → AI tagging.";
+				this.Notify();
+				return;
+			}
+
+			this.IsScanning = true;
+			this.ScanMessage = null;
+			this.Notify();
+
+			BrowseService.BrowseItem file = unit.Current;
+
+			try {
+				IReadOnlyList<PredictedTag> predicted = await this.aiTagging.PredictForFileAsync(
+					file.FileId, file.IsVideo, Options.Default.FilterAiApplyWhitelist);
+
+				int added = 0;
+
+				foreach (PredictedTag tag in predicted) {
+					if (this.AddTag(unit, tag.Namespaced, fromAi: true, confidence: tag.Confidence)) {
+						added++;
+					}
+				}
+
+				this.ScanMessage = added > 0
+					? added + " tag(s) suggested."
+					: (predicted.Count > 0
+						? "Everything it found is already queued."
+						: (Options.Default.FilterAiApplyWhitelist
+							? "Nothing passed the AI whitelist (Settings → AI tagging)."
+							: "The model found nothing above its confidence threshold."));
+			} catch (Exception ex) {
+				this.ScanMessage = "AI scan failed: " + ex.Message;
+			} finally {
+				this.IsScanning = false;
+				this.Notify();
+			}
+		}
+
+		/*
+		============================================
 		Committing
 		============================================
 		*/
 
 		/// <summary>
-		/// Write every queued decision to Hydrus: archive the archive-marked files and send
-		/// the delete-marked ones to the trash (with FilterDeleteReason). Decided cards then
-		/// leave the queue; undecided ones stay. On failure nothing is dropped, so Commit can
-		/// simply be retried (archiving or deleting twice is harmless).
+		/// Write every queued decision to Hydrus: archive the archive-marked files, send the
+		/// delete-marked ones to the trash (with FilterDeleteReason), write queued tags, and —
+		/// when FilterRemoveStatusTagsOnArchive is on — clear the processing / not-found tags
+		/// from what was archived. Decided cards then leave the queue; undecided ones stay. If
+		/// archiving or deleting fails nothing is dropped, so Commit can simply be retried.
 		/// </summary>
 		public async Task<bool> CommitAsync()
 		{
@@ -289,6 +420,7 @@ namespace Hatate.Web.Services
 			List<BrowseService.BrowseItem> archive = this.FilesWith(Decision.Archive);
 			List<BrowseService.BrowseItem> delete = this.FilesWith(Decision.Delete);
 			int skipped = this.SkipCount;
+			int taggedFiles = this.TaggedFileCount;
 
 			this.IsCommitting = true;
 			this.LastError = null;
@@ -303,6 +435,21 @@ namespace Hatate.Web.Services
 				if (delete.Count > 0 && !await App.hydrusApi.DeleteFilesAsync(delete.Select(f => f.Hash), Options.Default.FilterDeleteReason)) {
 					this.LastError = PermissionHint("Deleting failed") + (archive.Count > 0 ? " (The archiving already went through.)" : "");
 					return false;
+				}
+
+				// Tags and status tags are secondary: the decisions are already applied, so a
+				// failure here is reported but doesn't roll anything back.
+				var problems = new List<string>();
+				string tagProblem = await this.WritePendingTagsAsync();
+
+				if (tagProblem != null) {
+					problems.Add(tagProblem);
+				}
+
+				string statusProblem = await this.RemoveStatusTagsAsync(archive);
+
+				if (statusProblem != null) {
+					problems.Add(statusProblem);
 				}
 
 				if (archive.Count > 0 || delete.Count > 0) {
@@ -329,7 +476,14 @@ namespace Hatate.Web.Services
 
 				this.units.RemoveRange(0, this.Index);
 				this.Index = 0;
-				this.LastCommitSummary = $"Committed: {archive.Count} file(s) archived · {delete.Count} moved to the Hydrus trash · {skipped} skipped.";
+				this.ScanMessage = null;
+				this.LastCommitSummary = $"Committed: {archive.Count} file(s) archived · {delete.Count} moved to the Hydrus trash · {skipped} skipped"
+					+ (taggedFiles > 0 ? $" · tags written to {taggedFiles} file(s)" : "")
+					+ ".";
+
+				if (problems.Count > 0) {
+					this.LastError = string.Join(" ", problems);
+				}
 
 				return true;
 			} finally {
@@ -361,13 +515,128 @@ namespace Hatate.Web.Services
 				}
 
 				this.LastCommit = null;
-				this.LastCommitSummary = $"Reverted the last commit: {record.ArchivedHashes.Count} file(s) back in the inbox, {record.DeletedHashes.Count} restored from the trash.";
+				this.LastCommitSummary = $"Reverted the last commit: {record.ArchivedHashes.Count} file(s) back in the inbox, {record.DeletedHashes.Count} restored from the trash."
+					+ " Tags written by that commit were left in place.";
 
 				return true;
 			} finally {
 				this.IsCommitting = false;
 				this.Notify();
 			}
+		}
+
+		/// <summary>
+		/// Write the queued tags of every decided card that isn't being deleted. Typed tags go
+		/// to the filter's tag service, AI suggestions to the AI tag service, so the existing
+		/// separation between curated and predicted tags holds. Null when all went well.
+		/// </summary>
+		private async Task<string> WritePendingTagsAsync()
+		{
+			var taggable = this.units
+				.Take(this.Index)
+				.Where(u => u.Decision != Decision.Delete && u.PendingTags.Count > 0)
+				.ToList();
+
+			if (taggable.Count == 0) {
+				return null;
+			}
+
+			string manualKey = ResolveTagServiceKey();
+			string aiKey = taggable.Any(u => u.PendingTags.Any(t => t.FromAi))
+				? await this.aiTagging.ResolveServiceKeyAsync()
+				: null;
+
+			var problems = new List<string>();
+
+			foreach (FilterUnit unit in taggable) {
+				List<string> hashes = unit.Files.Select(f => f.Hash).ToList();
+
+				foreach (var group in unit.PendingTags.GroupBy(t => t.FromAi)) {
+					string serviceKey = group.Key ? aiKey : manualKey;
+
+					if (string.IsNullOrEmpty(serviceKey)) {
+						problems.Add(group.Key
+							? "AI tags were not written: no AI tag service is configured (Settings → AI tagging)."
+							: "Tags were not written: pick a tag service for the filter.");
+						continue;
+					}
+
+					if (!await App.hydrusApi.AddTagsForFilesToService(hashes, group.Select(t => t.Tag), serviceKey)) {
+						problems.Add("Some tags could not be written — the API key may lack the \"edit file tags\" permission.");
+					}
+				}
+			}
+
+			return problems.Count == 0 ? null : string.Join(" ", problems.Distinct());
+		}
+
+		/// <summary>
+		/// Clear the workflow status tags from files this commit archived, when the option is
+		/// on. Only files whose cached tags actually carry one are touched. Null when fine.
+		/// </summary>
+		private async Task<string> RemoveStatusTagsAsync(List<BrowseService.BrowseItem> archived)
+		{
+			if (!Options.Default.FilterRemoveStatusTagsOnArchive || archived.Count == 0) {
+				return null;
+			}
+
+			List<string> tags = StatusTags();
+
+			if (tags.Count == 0) {
+				return null;
+			}
+
+			List<string> ids = archived
+				.Where(f => f.AllTags.Any(t => tags.Contains(t, StringComparer.OrdinalIgnoreCase)))
+				.Select(f => f.FileId)
+				.ToList();
+
+			if (ids.Count == 0) {
+				return null;
+			}
+
+			return await App.hydrusApi.RemoveTagsFromFilesAsync(ids, tags)
+				? null
+				: "Some status tags could not be removed — the API key may lack the \"edit file tags\" permission.";
+		}
+
+		/// <summary>The status tags the archive option clears (processing + not found).</summary>
+		public static List<string> StatusTags()
+		{
+			return new[] { Options.Default.ProcessingTag, Options.Default.NotfoundTag }
+				.Where(t => !string.IsNullOrWhiteSpace(t))
+				.Select(t => t.Trim())
+				.Distinct(StringComparer.OrdinalIgnoreCase)
+				.ToList();
+		}
+
+		/// <summary>Files queued for archiving that carry a status tag (shown before committing).</summary>
+		public int StatusTagFileCount()
+		{
+			if (!Options.Default.FilterRemoveStatusTagsOnArchive) {
+				return 0;
+			}
+
+			List<string> tags = StatusTags();
+
+			return tags.Count == 0
+				? 0
+				: this.FilesWith(Decision.Archive).Count(f => f.AllTags.Any(t => tags.Contains(t, StringComparer.OrdinalIgnoreCase)));
+		}
+
+		/// <summary>
+		/// Where typed tags go: the filter's own setting, else the Browse tag editor's
+		/// service, else the main destination tag service. Null when none is set.
+		/// </summary>
+		public static string ResolveTagServiceKey()
+		{
+			foreach (string key in new[] { Options.Default.FilterTagServiceKey, Options.Default.BrowseTagEditServiceKey, Options.Default.HydrusTagServiceKey }) {
+				if (!string.IsNullOrWhiteSpace(key)) {
+					return key.Trim();
+				}
+			}
+
+			return null;
 		}
 
 		/*
