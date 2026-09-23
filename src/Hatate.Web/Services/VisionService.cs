@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -60,6 +60,7 @@ namespace Hatate.Web.Services
 		};
 
 		private readonly List<VisionItem> items = new List<VisionItem>();
+		private List<string> cachedModels = new List<string>();
 		private readonly VisionLog log;
 		private CancellationTokenSource batchCts;
 
@@ -72,6 +73,9 @@ namespace Hatate.Web.Services
 		public bool IsLoadingFiles { get; private set; }
 		public bool IsBatchRunning { get; private set; }
 		public bool IsSendingAll { get; private set; }
+
+		/// <summary>Models from the last successful ListModelsAsync, for pickers elsewhere.</summary>
+		public IReadOnlyList<string> CachedModels => this.cachedModels;
 		public string LastError { get; private set; }
 
 		/// <summary>Raised whenever state changes so the page can re-render.</summary>
@@ -147,6 +151,7 @@ namespace Hatate.Web.Services
 						// huge); sorting by id also groups them by provider prefix.
 						models.Sort(StringComparer.OrdinalIgnoreCase);
 
+						this.cachedModels = models;
 						this.LastError = null;
 						return models;
 					}
@@ -274,7 +279,7 @@ namespace Hatate.Web.Services
 					return;
 				}
 
-				(string content, string finishReason) = await this.ChatCompletionAsync(image, ct);
+				(string content, string finishReason) = await this.ChatCompletionAsync(image, null, ct);
 
 				// Full raw output (before the TAGS: line is parsed out) goes to the
 				// Vision log so the exact model response can be inspected later.
@@ -524,10 +529,77 @@ namespace Hatate.Web.Services
 		/// so this just keeps the base64 payload small). Videos — and anything
 		/// ImageSharp can't decode — fall back to the Hydrus thumbnail still.
 		/// </summary>
-		private async Task<byte[]> GetRequestImageAsync(VisionItem item)
+		/// <summary>
+		/// Tag one Hydrus file with the configured LLM — the archive/delete filter's "LLM
+		/// scan". Same endpoint, model, image handling and logging as this tab, but driven
+		/// by a file id rather than a loaded item. Returns the tags from the TAGS: line, the
+		/// prose the model wrote, and a readable problem when something went wrong.
+		/// </summary>
+		public async Task<(List<string> Tags, string Body, string Problem)> TagFileAsync(string fileId, bool isVideo, string prompt = null, CancellationToken ct = default)
 		{
-			if (!item.IsVideo) {
-				byte[] full = await App.hydrusApi.GetFileBytesAsync(item.FileId);
+			var none = new List<string>();
+
+			if (NormalizedEndpoint() == null) {
+				return (none, null, "No LLM endpoint configured - set one up on the AI Vision tab.");
+			}
+
+			if (string.IsNullOrWhiteSpace(Options.Default.VisionModel)) {
+				return (none, null, "No LLM model selected - pick one on the AI Vision tab.");
+			}
+
+			var watch = System.Diagnostics.Stopwatch.StartNew();
+			string model = (Options.Default.VisionModel ?? "").Trim();
+
+			try {
+				byte[] image = await this.GetRequestImageAsync(fileId, isVideo);
+
+				if (image == null || image.Length == 0) {
+					return (none, null, "Could not fetch the image from Hydrus.");
+				}
+
+				(string content, string finishReason) = await this.ChatCompletionAsync(image, prompt, ct);
+
+				this.log.Add(new VisionLog.Entry {
+					FileId = fileId,
+					Model = model,
+					Elapsed = watch.Elapsed,
+					Response = content,
+					FinishReason = finishReason,
+				});
+
+				ParseResponse(content, out string body, out string tagsText);
+				List<string> tags = SplitTags(tagsText);
+
+				if (tags.Count == 0 && string.Equals(finishReason, "length", StringComparison.OrdinalIgnoreCase)) {
+					return (tags, body, "The answer hit the max-token limit before its TAGS: line - raise Max tokens or lower Reasoning effort on the AI Vision tab.");
+				}
+
+				return (tags, body, null);
+			} catch (OperationCanceledException) {
+				return (none, null, "Cancelled.");
+			} catch (Exception ex) {
+				string problem = RootMessage(ex);
+
+				this.log.Add(new VisionLog.Entry {
+					FileId = fileId,
+					Model = model,
+					Elapsed = watch.Elapsed,
+					Error = problem,
+				});
+
+				return (none, null, problem);
+			}
+		}
+
+		private Task<byte[]> GetRequestImageAsync(VisionItem item)
+		{
+			return this.GetRequestImageAsync(item.FileId, item.IsVideo);
+		}
+
+		private async Task<byte[]> GetRequestImageAsync(string fileId, bool isVideo)
+		{
+			if (!isVideo) {
+				byte[] full = await App.hydrusApi.GetFileBytesAsync(fileId);
 
 				if (full != null && full.Length > 0) {
 					try {
@@ -538,7 +610,7 @@ namespace Hatate.Web.Services
 				}
 			}
 
-			return await App.hydrusApi.GetThumbnailBytesAsync(item.FileId);
+			return await App.hydrusApi.GetThumbnailBytesAsync(fileId);
 		}
 
 		/// <summary>
@@ -548,7 +620,7 @@ namespace Hatate.Web.Services
 		/// truncated at max_tokens); throws with a readable message on HTTP or
 		/// protocol errors.
 		/// </summary>
-		private async Task<(string Content, string FinishReason)> ChatCompletionAsync(byte[] imageBytes, CancellationToken ct)
+		private async Task<(string Content, string FinishReason)> ChatCompletionAsync(byte[] imageBytes, string promptOverride, CancellationToken ct)
 		{
 			string endpoint = NormalizedEndpoint();
 
@@ -577,7 +649,7 @@ namespace Hatate.Web.Services
 				["content"] = new JArray {
 					new JObject {
 						["type"] = "text",
-						["text"] = Options.Default.VisionPrompt ?? "",
+						["text"] = string.IsNullOrWhiteSpace(promptOverride) ? (Options.Default.VisionPrompt ?? "") : promptOverride,
 					},
 					new JObject {
 						["type"] = "image_url",

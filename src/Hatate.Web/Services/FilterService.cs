@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -28,13 +28,18 @@ namespace Hatate.Web.Services
 	{
 		public enum Decision { None, Archive, Delete, Skip }
 
+		/// <summary>Where a queued tag came from — it decides which service Commit writes it to.</summary>
+		public enum TagSource { Manual, LocalAi, Llm }
+
 		/// <summary>A tag queued for the files of one card, written on Commit.</summary>
 		public sealed class PendingTag
 		{
 			public string Tag { get; set; }
 
-			/// <summary>From the AI scan (goes to the AI tag service) rather than typed.</summary>
-			public bool FromAi { get; set; }
+			public TagSource Source { get; set; }
+
+			/// <summary>Suggested by a model rather than typed.</summary>
+			public bool FromAi => this.Source != TagSource.Manual;
 
 			public double? Confidence { get; set; }
 		}
@@ -80,15 +85,17 @@ namespace Hatate.Web.Services
 
 		private readonly BrowseService browse;
 		private readonly AiTaggingService aiTagging;
+		private readonly VisionService vision;
 		private readonly List<FilterUnit> units = new List<FilterUnit>();
 
 		// Read by the /img/filter endpoint on request threads, hence concurrent.
 		private readonly ConcurrentDictionary<string, BrowseService.BrowseItem> itemsById = new ConcurrentDictionary<string, BrowseService.BrowseItem>();
 
-		public FilterService(BrowseService browse, AiTaggingService aiTagging)
+		public FilterService(BrowseService browse, AiTaggingService aiTagging, VisionService vision)
 		{
 			this.browse = browse;
 			this.aiTagging = aiTagging;
+			this.vision = vision;
 		}
 
 		public IReadOnlyList<FilterUnit> Units => this.units;
@@ -309,7 +316,7 @@ namespace Hatate.Web.Services
 		*/
 
 		/// <summary>Queue a tag for every file of a card. False when it's blank or already queued.</summary>
-		public bool AddTag(FilterUnit unit, string tag, bool fromAi = false, double? confidence = null)
+		public bool AddTag(FilterUnit unit, string tag, TagSource source = TagSource.Manual, double? confidence = null)
 		{
 			string value = (tag ?? "").Trim();
 
@@ -321,7 +328,7 @@ namespace Hatate.Web.Services
 				return false;
 			}
 
-			unit.PendingTags.Add(new PendingTag { Tag = value, FromAi = fromAi, Confidence = confidence });
+			unit.PendingTags.Add(new PendingTag { Tag = value, Source = source, Confidence = confidence });
 			this.Notify();
 			return true;
 		}
@@ -378,7 +385,7 @@ namespace Hatate.Web.Services
 				int added = 0;
 
 				foreach (PredictedTag tag in predicted) {
-					if (this.AddTag(unit, tag.Namespaced, fromAi: true, confidence: tag.Confidence)) {
+					if (this.AddTag(unit, tag.Namespaced, TagSource.LocalAi, tag.Confidence)) {
 						added++;
 					}
 				}
@@ -396,6 +403,82 @@ namespace Hatate.Web.Services
 				this.IsScanning = false;
 				this.Notify();
 			}
+		}
+
+		/// <summary>
+		/// Ask the LLM configured on the AI Vision tab to tag the card on screen and queue
+		/// what its TAGS: line names. Same endpoint, model and logging as that tab; the
+		/// prompt is the Vision prompt, or the template named by FilterLlmTemplate.
+		/// </summary>
+		public async Task ScanCurrentWithLlmAsync()
+		{
+			FilterUnit unit = this.Current;
+
+			if (this.IsScanning || this.IsCommitting || unit == null) {
+				return;
+			}
+
+			this.IsScanning = true;
+			this.ScanMessage = null;
+			this.Notify();
+
+			BrowseService.BrowseItem file = unit.Current;
+
+			try {
+				(List<string> tags, string body, string problem) = await this.vision.TagFileAsync(
+					file.FileId, file.IsVideo, ResolveLlmPrompt());
+
+				if (problem != null) {
+					this.ScanMessage = problem;
+					return;
+				}
+
+				int added = 0;
+
+				foreach (string tag in tags) {
+					if (this.AddTag(unit, tag, TagSource.Llm)) {
+						added++;
+					}
+				}
+
+				this.ScanMessage = added > 0
+					? added + " tag(s) suggested."
+					: (tags.Count > 0
+						? "Everything it suggested is already queued."
+						: Summarize(body) ?? "The model answered without a TAGS: line - check the prompt on the AI Vision tab.");
+			} catch (Exception ex) {
+				this.ScanMessage = "LLM scan failed: " + ex.Message;
+			} finally {
+				this.IsScanning = false;
+				this.Notify();
+			}
+		}
+
+		/// <summary>The prompt the LLM scan sends: a saved Vision template, else the Vision prompt.</summary>
+		public static string ResolveLlmPrompt()
+		{
+			string name = (Options.Default.FilterLlmTemplate ?? "").Trim();
+
+			if (name.Length == 0) {
+				return null;
+			}
+
+			var template = Options.Default.VisionPromptTemplates
+				.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+
+			return template?.Prompt;
+		}
+
+		/// <summary>Show what a model said when it produced no tags, trimmed to a line.</summary>
+		private static string Summarize(string body)
+		{
+			string text = (body ?? "").Replace((char)10, (char)32).Replace((char)13, (char)32).Trim();
+
+			if (text.Length == 0) {
+				return null;
+			}
+
+			return text.Length <= 160 ? text : text.Substring(0, 160) + "…";
 		}
 
 		/*
@@ -542,8 +625,11 @@ namespace Hatate.Web.Services
 			}
 
 			string manualKey = ResolveTagServiceKey();
-			string aiKey = taggable.Any(u => u.PendingTags.Any(t => t.FromAi))
+			string localAiKey = taggable.Any(u => u.PendingTags.Any(t => t.Source == TagSource.LocalAi))
 				? await this.aiTagging.ResolveServiceKeyAsync()
+				: null;
+			string llmKey = taggable.Any(u => u.PendingTags.Any(t => t.Source == TagSource.Llm))
+				? await this.vision.ResolveTagServiceKeyAsync(this.aiTagging)
 				: null;
 
 			var problems = new List<string>();
@@ -551,13 +637,17 @@ namespace Hatate.Web.Services
 			foreach (FilterUnit unit in taggable) {
 				List<string> hashes = unit.Files.Select(f => f.Hash).ToList();
 
-				foreach (var group in unit.PendingTags.GroupBy(t => t.FromAi)) {
-					string serviceKey = group.Key ? aiKey : manualKey;
+				foreach (var group in unit.PendingTags.GroupBy(t => t.Source)) {
+					string serviceKey = group.Key switch {
+						TagSource.LocalAi => localAiKey,
+						TagSource.Llm => llmKey,
+						_ => manualKey,
+					};
 
 					if (string.IsNullOrEmpty(serviceKey)) {
-						problems.Add(group.Key
-							? "AI tags were not written: no AI tag service is configured (Settings → AI tagging)."
-							: "Tags were not written: pick a tag service for the filter.");
+						problems.Add(group.Key == TagSource.Manual
+							? "Tags were not written: pick a tag service for the filter."
+							: "Model-suggested tags were not written: no AI tag service is configured (Settings → AI tagging).");
 						continue;
 					}
 

@@ -1,6 +1,7 @@
 ﻿@page "/filter"
 @inject FilterService Flt
 @inject Hatate.Tagging.ILocalTagger Tagger
+@inject VisionService Vis
 @inject IJSRuntime JS
 @implements IDisposable
 @using Opt = Hatate.Properties.Settings
@@ -143,8 +144,7 @@
                         @foreach (var pending in unit.PendingTags.ToList())
                         {
                             var tag = pending;
-                            <span class="flt-pending @(tag.FromAi ? "ai" : "")"
-                                  title="@(tag.FromAi ? $"AI suggestion ({tag.Confidence:0.00}) — goes to the AI tag service" : "typed")">
+                            <span class="flt-pending @ChipClass(tag)" title="@ChipTitle(tag)">
                                 @tag.Tag
                                 <button title="Remove" @onclick="() => Flt.RemoveTag(unit, tag.Tag)">✕</button>
                             </span>
@@ -153,9 +153,16 @@
                     <button class="btn btn-sm btn-outline-secondary w-100 mb-2" @onclick="() => Flt.ClearTags(unit)">Clear queued tags</button>
                 }
 
-                <button class="btn btn-sm btn-outline-primary w-100" @onclick="ScanAi" disabled="@(unit is null || Flt.IsScanning || Flt.IsCommitting)">
-                    @(Flt.IsScanning ? "Scanning…" : "✨ AI scan (G)")
-                </button>
+                <div class="flt-scan">
+                    <button class="btn btn-sm btn-outline-primary" title="Local ONNX tagger (G)" @onclick="ScanAi"
+                            disabled="@(unit is null || Flt.IsScanning || Flt.IsCommitting)">
+                        @(Flt.IsScanning ? "…" : "✨ Local")
+                    </button>
+                    <button class="btn btn-sm btn-outline-primary" title="Ask the AI Vision model (L)" @onclick="ScanLlm"
+                            disabled="@(unit is null || Flt.IsScanning || Flt.IsCommitting)">
+                        @(Flt.IsScanning ? "…" : "🌐 LLM")
+                    </button>
+                </div>
                 @if (Flt.ScanMessage is { } scan)
                 {
                     <div class="small text-secondary mt-1">@scan</div>
@@ -163,7 +170,8 @@
 
                 <details class="flt-details">
                     <summary>AI options</summary>
-                    <label class="form-label small fw-bold mb-1 mt-2" for="flt-model">Model</label>
+
+                    <label class="form-label small fw-bold mb-1 mt-2" for="flt-model">Local model</label>
                     @if (Tagger.AvailableModels.Count == 0)
                     {
                         <div class="small text-secondary">No model installed — <a href="settings">Settings → AI tagging</a>.</div>
@@ -177,21 +185,61 @@
                                 <option value="@model.FolderName">@model.Name</option>
                             }
                         </select>
-                        <div class="form-text">Used everywhere the local tagger runs.</div>
                     }
                     <div class="form-check mt-2">
                         <input class="form-check-input" type="checkbox" id="flt-ai-whitelist" checked="@Opt.Default.FilterAiApplyWhitelist"
                                @onchange="@(e => SaveBool(v => Opt.Default.FilterAiApplyWhitelist = v, (bool)(e.Value ?? false)))" />
-                        <label class="form-check-label small" for="flt-ai-whitelist">
-                            Apply the AI whitelist
-                        </label>
+                        <label class="form-check-label small" for="flt-ai-whitelist">Apply the AI whitelist</label>
                         <div class="form-text">Off shows every tag above the model's threshold.</div>
                     </div>
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" id="flt-ai-auto" checked="@Opt.Default.FilterAutoAiScan"
-                               @onchange="@(e => SaveBool(v => Opt.Default.FilterAutoAiScan = v, (bool)(e.Value ?? false)))" />
-                        <label class="form-check-label small" for="flt-ai-auto">Scan every card automatically</label>
+
+                    <label class="form-label small fw-bold mb-1 mt-3" for="flt-llm-model">LLM model</label>
+                    <div class="input-group input-group-sm">
+                        @if (Vis.CachedModels.Count > 0)
+                        {
+                            <select id="flt-llm-model" class="form-select form-select-sm" value="@Opt.Default.VisionModel"
+                                    @onchange="@(e => SaveString(v => Opt.Default.VisionModel = v, e))">
+                                @if (!Vis.CachedModels.Contains(Opt.Default.VisionModel))
+                                {
+                                    <option value="@Opt.Default.VisionModel">@(string.IsNullOrEmpty(Opt.Default.VisionModel) ? "— pick a model —" : Opt.Default.VisionModel)</option>
+                                }
+                                @foreach (var model in Vis.CachedModels)
+                                {
+                                    <option value="@model">@model</option>
+                                }
+                            </select>
+                        }
+                        else
+                        {
+                            <input id="flt-llm-model" class="form-control form-control-sm" placeholder="set on the AI Vision tab"
+                                   value="@Opt.Default.VisionModel" @onchange="@(e => SaveString(v => Opt.Default.VisionModel = v, e))" />
+                        }
+                        <button class="btn btn-outline-secondary" title="Load the model list from the endpoint"
+                                @onclick="RefreshLlmModels" disabled="@loadingModels">@(loadingModels ? "…" : "↻")</button>
                     </div>
+                    @if (llmStatus is { } status)
+                    {
+                        <div class="form-text">@status</div>
+                    }
+
+                    <label class="form-label small fw-bold mb-1 mt-2" for="flt-llm-prompt">LLM prompt</label>
+                    <select id="flt-llm-prompt" class="form-select form-select-sm" value="@Opt.Default.FilterLlmTemplate"
+                            @onchange="@(e => SaveString(v => Opt.Default.FilterLlmTemplate = v, e))">
+                        <option value="">— the AI Vision prompt —</option>
+                        @foreach (var template in Opt.Default.VisionPromptTemplates)
+                        {
+                            <option value="@template.Name">@template.Name</option>
+                        }
+                    </select>
+                    <div class="form-text">A prompt ending in a <code>TAGS:</code> line works best.</div>
+
+                    <label class="form-label small fw-bold mb-1 mt-2" for="flt-auto">Scan every card automatically</label>
+                    <select id="flt-auto" class="form-select form-select-sm" value="@Opt.Default.FilterAutoScan"
+                            @onchange="@(e => SaveString(v => Opt.Default.FilterAutoScan = v, e))">
+                        <option value="">off</option>
+                        <option value="local">✨ local model</option>
+                        <option value="llm">🌐 LLM</option>
+                    </select>
                 </details>
 
                 <details class="flt-details">
@@ -487,6 +535,8 @@ else
     private bool commitOpen;
 
     private string tagText = "";
+    private bool loadingModels;
+    private string? llmStatus;
     private List<KeyValuePair<string, int>> suggestions = new();
     private int suggestIndex = -1;
     private CancellationTokenSource? suggestCts;
@@ -563,10 +613,12 @@ else
         }
 
         // Scan each new card once when auto-scan is on.
-        if (Opt.Default.FilterAutoAiScan && Flt.Current is { } current && current != autoScanned && !Flt.IsScanning)
+        string auto = (Opt.Default.FilterAutoScan ?? "").Trim();
+
+        if (auto.Length > 0 && Flt.Current is { } current && current != autoScanned && !Flt.IsScanning)
         {
             autoScanned = current;
-            _ = Flt.ScanCurrentAsync();
+            _ = auto == "llm" ? Flt.ScanCurrentWithLlmAsync() : Flt.ScanCurrentAsync();
         }
     }
 
@@ -644,6 +696,7 @@ else
             case "i": case "I": showInfo = !showInfo; break;
             case "t": case "T": FocusTags(); break;
             case "g": case "G": await ScanAi(); break;
+            case "l": case "L": await ScanLlm(); break;
             case ".": case "PageDown": Flt.MovePage(1); break;
             case ",": case "PageUp": Flt.MovePage(-1); break;
             case "Enter": OpenCommit(); break;
@@ -772,6 +825,37 @@ else
         sideOpen = true;
         await Flt.ScanCurrentAsync();
     }
+
+    private async Task ScanLlm()
+    {
+        sideOpen = true;
+        await Flt.ScanCurrentWithLlmAsync();
+    }
+
+    private async Task RefreshLlmModels()
+    {
+        loadingModels = true;
+        llmStatus = null;
+
+        var models = await Vis.ListModelsAsync();
+
+        loadingModels = false;
+        llmStatus = models is null ? Vis.LastError : $"{models.Count} model(s) available.";
+    }
+
+    private static string ChipClass(FilterService.PendingTag tag) => tag.Source switch
+    {
+        FilterService.TagSource.LocalAi => "ai",
+        FilterService.TagSource.Llm => "llm",
+        _ => "",
+    };
+
+    private static string ChipTitle(FilterService.PendingTag tag) => tag.Source switch
+    {
+        FilterService.TagSource.LocalAi => $"Local model ({tag.Confidence:0.00}) — goes to the AI tag service",
+        FilterService.TagSource.Llm => "LLM suggestion — goes to the Vision tag service",
+        _ => "typed",
+    };
 
     /* ----- session ----- */
 

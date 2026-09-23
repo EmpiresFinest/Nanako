@@ -424,7 +424,14 @@ namespace Hatate.Properties
 		// model predicts above its threshold), and whether each card is scanned as it
 		// comes up.
 		public bool FilterAiApplyWhitelist { get; set; } = true;
-		public bool FilterAutoAiScan { get; set; } = false;
+
+		// Which Vision prompt template the filter's LLM scan sends (empty = whatever the
+		// AI Vision tab's prompt box currently holds).
+		public string FilterLlmTemplate { get; set; } = "";
+
+		// Scan each card as it comes up: "" = off, "local" = the ONNX tagger, "llm" = the
+		// AI Vision endpoint.
+		public string FilterAutoScan { get; set; } = "";
 
 		#endregion
 

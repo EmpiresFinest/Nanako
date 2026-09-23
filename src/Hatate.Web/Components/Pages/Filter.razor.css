@@ -363,6 +363,18 @@
     color: #9ceabd;
 }
 
+.flt-pending.llm {
+    border-color: rgba(184, 165, 255, 0.5);
+    background: rgba(184, 165, 255, 0.12);
+    color: #cbbcff;
+}
+
+.flt-scan {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.35rem;
+}
+
 .flt-pending button {
     border: none;
     background: transparent;

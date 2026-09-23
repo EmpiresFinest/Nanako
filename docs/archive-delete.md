@@ -1,4 +1,4 @@
-# Archive/delete filter
+﻿# Archive/delete filter
 
 The archive/delete filter is Hydrus's inbox-triage filter rebuilt for the browser and designed for phones. Files come up one at a time and you flick each one away: keep it, trash it, or leave it for later — tagging as you go if you like.
 
@@ -29,7 +29,8 @@ Press **Start filter**. Files already in the Hydrus trash are never included.
 | Undo | — | <kbd>Z</kbd> or <kbd>Backspace</kbd> | ↶ Undo |
 | Previous / next page of a comic | ‹ › | <kbd>,</kbd> / <kbd>.</kbd> | |
 | Jump to the tag box | 🏷 | <kbd>T</kbd> | |
-| AI scan this card | — | <kbd>G</kbd> | ✨ AI scan |
+| Scan with the local model | — | <kbd>G</kbd> | ✨ Local |
+| Scan with the LLM | — | <kbd>L</kbd> | 🌐 LLM |
 | Show size, dimensions and type in the top bar | ⓘ | <kbd>I</kbd> | |
 | Review and commit | Commit | <kbd>Enter</kbd> | |
 | Leave (decisions are kept) | ✕ | <kbd>Esc</kbd> | |
@@ -57,15 +58,22 @@ Like the decisions, tags are only queued — they're written by the same **Commi
 
 ## AI scan
 
-**✨ AI scan** (or <kbd>G</kbd>) runs the local [ONNX tagger](ai-tagging.md) on the card you're looking at and queues what it predicts. Its suggestions are green, show their confidence on hover, and are written to the **AI tag service** — the same separation from curated tags the rest of Nanako keeps. Remove any you don't want with ✕.
+Two scanners can suggest tags for the card you're looking at, and both queue their suggestions like any other tag.
+
+- **✨ Local** (<kbd>G</kbd>) runs the local [ONNX tagger](ai-tagging.md). Suggestions are green and show their confidence on hover; they're written to the **AI tag service**.
+- **🌐 LLM** (<kbd>L</kbd>) asks the vision model configured on the [AI Vision](ai-vision.md) tab — LM Studio, Ollama, OpenRouter, whatever you've set up there. Suggestions are purple and go to Vision's tag service (the AI tag service by default). It uses the same prompt, model, image size and logging as the Vision tab, so every answer also shows up under **Logs → AI Vision**.
+
+The LLM reads the `TAGS:` line of its answer, exactly like the Vision tab. If a prompt doesn't produce one, the panel shows what the model said instead so you can adjust the prompt.
 
 Under **AI options** in the panel:
 
 | Option | Default | |
 |---|---|---|
-| Model | the one selected in Settings | Switches the active model everywhere the local tagger runs |
+| Local model | the one selected in Settings | Switches the active ONNX model everywhere the local tagger runs |
 | Apply the AI whitelist | on | Off shows every tag above the model's confidence threshold, not just `character:` / `series:` |
-| Scan every card automatically | off | Runs a scan as each card comes up — handy on a desktop, slower on a big queue |
+| LLM model | the AI Vision model | ↻ loads the list from your endpoint; changing it changes the Vision tab's model too |
+| LLM prompt | the AI Vision prompt | Or pick one of your saved [Vision templates](ai-vision.md#prompts-and-templates) — a tag-focused one works best here |
+| Scan every card automatically | off | Local or LLM, run as each card comes up. Handy on a desktop; on a long queue it costs time (and tokens, for the LLM) |
 
 ## Clearing status tags on archive
 
