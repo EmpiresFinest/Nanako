@@ -57,7 +57,7 @@ The browser lost its live connection to Nanako — normal when a phone locks its
 
 ### Nanako is using a lot of memory
 
-Look at the **Memory** card on the [Dashboard](dashboard.md#memory). Normal use is a few hundred MB, plus the size of the local AI model while one is loaded. The model unloads itself after 10 minutes idle; **Free memory** unloads it at once.
+Normal use is a few hundred MB, plus the size of the local AI model while one is loaded — a large tagger takes a gigabyte or more. The model unloads itself after 10 minutes idle and loads again the next time something is tagged.
 
 Only one AI model is kept in memory at a time, so switching models doesn't add up. To put a hard ceiling on the container, set a memory limit in its Unraid settings (Advanced view → *Extra Parameters*, e.g. `--memory=2g`), and .NET collects more eagerly to stay under it. Allow at least 1 GB more than your AI model's size.
 

@@ -99,18 +99,6 @@ namespace Hatate.Tagging
 
 		private Timer idleTimer;
 
-		public string LoadedModelName
-		{
-			get { lock (this.gate) { return this.cache.Keys.FirstOrDefault(); } }
-		}
-
-		public void Unload()
-		{
-			lock (this.gate) {
-				this.EvictAllExcept(null);
-			}
-		}
-
 		private LoadedModel Acquire(string folderName)
 		{
 			lock (this.gate) {

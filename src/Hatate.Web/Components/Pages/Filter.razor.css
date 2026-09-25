@@ -337,6 +337,7 @@
     border-radius: 0.25rem;
     background: var(--hn-panel-2);
     font-size: 0.9em;
+    color: var(--hn-text);
 }
 
 /* ---- Quick tags: one-press tags under the tag box ---- */

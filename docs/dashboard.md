@@ -2,10 +2,6 @@
 
 The dashboard is the hands-on workflow: load a set of files from Hydrus, look each one up on SauceNAO or IQDB, check the matches yourself, and send the results back. Everything the [inbox monitor](monitor.md) does automatically can be done — and corrected — here.
 
-## Memory
-
-The **Memory** card near the top shows how much RAM Nanako is using and whether a local AI model is loaded. A loaded model is the biggest single user of memory — a large tagger takes a gigabyte or more — so it's unloaded after 10 minutes without use and loaded again the next time something is tagged. **Free memory** unloads it straight away and hands spare memory back to the system. See [Nanako is using a lot of memory](troubleshooting.md#nanako-is-using-a-lot-of-memory).
-
 ## Dry-run and LIVE
 
 The switch above the result list decides whether anything is written to Hydrus.

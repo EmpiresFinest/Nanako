@@ -14,7 +14,7 @@ Settings → **AI tagging** → **Model manager**:
 
 Choose the active model under **Model** and set the **Confidence threshold** (0–1, default 0.35). A higher threshold gives fewer, safer tags.
 
-A model is loaded into memory the first time it's used and unloaded again after 10 minutes idle, and only one is held at a time — see [Memory](dashboard.md#memory).
+A model is loaded into memory the first time it's used and unloaded again after 10 minutes idle, and only one is held at a time — see [Nanako is using a lot of memory](troubleshooting.md#nanako-is-using-a-lot-of-memory).
 
 ## Where the tags go
 

@@ -7,8 +7,8 @@
     <meta name="theme-color" content="#0e1114" />
     <base href="/" />
     <link rel="stylesheet" href="bootstrap/bootstrap.min.css" />
-    <link rel="stylesheet" href="app.css" />
-    <link rel="stylesheet" href="Hatate.Web.styles.css" />
+    <link rel="stylesheet" href="@($"app.css?v={Build}")" />
+    <link rel="stylesheet" href="@($"Hatate.Web.styles.css?v={Build}")" />
     <link rel="icon" type="image/png" href="favicon.png" />
     <HeadOutlet @rendermode="InteractiveServer" />
 </head>
@@ -27,8 +27,15 @@
         </div>
     </div>
 
-    <script src="js/nanako.js"></script>
+    <script src="@($"js/nanako.js?v={Build}")"></script>
     <script src="_framework/blazor.web.js"></script>
 </body>
 
 </html>
+
+@code {
+    // Changes every time the app starts (an update always restarts the container), so
+    // a new release's CSS/JS is fetched instead of the browser reusing its cached copy
+    // of the old one — the URLs are otherwise identical between releases.
+    private static readonly string Build = DateTime.UtcNow.Ticks.ToString("x");
+}
