@@ -37,6 +37,10 @@ namespace Hatate
 	/// </summary>
 	public class SearchService
 	{
+		// Shared: a new client per search created (and never released) its own HTTP
+		// connection pool every time.
+		private static readonly IqdbApi.IqdbClient iqdbClient = new IqdbApi.IqdbClient();
+
 		private const string TXT_IGNOREDS     = "ignoreds.txt";
 		private const string TXT_ALLOWEDS     = "alloweds.txt";
 		private const string TXT_MATCHED_URLS = "matched_urls.txt";
@@ -343,7 +347,7 @@ namespace Hatate
 			IqdbApi.Models.SearchResult iqdbResult = null;
 
 			try {
-				iqdbResult = await new IqdbApi.IqdbClient().SearchFile(fs);
+				iqdbResult = await iqdbClient.SearchFile(fs);
 			} catch (System.Net.Http.HttpRequestException ex) {
 				// IQDB throttling / temporary outage surfaces as a non-success HTTP code.
 				this.lastEngineError = "HTTP " + (ex.StatusCode.HasValue ? ((int)ex.StatusCode).ToString() : "?") + " - " + ex.Message;
@@ -362,6 +366,8 @@ namespace Hatate
 					|| message.IndexOf("too many", System.StringComparison.OrdinalIgnoreCase) >= 0) {
 					result.RateLimited = true;
 				}
+			} finally {
+				fs.Dispose();
 			}
 
 			result.UsedSearchEngine = Enum.SearchEngine.IQDB;

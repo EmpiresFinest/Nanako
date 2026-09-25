@@ -18,6 +18,11 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Workstation GC: ASP.NET defaults to Server GC, which keeps a heap per CPU core
+         and collects lazily - on a many-core Unraid box that let a single-user app
+         sit on gigabytes it wasn't using. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
   </PropertyGroup>
 
 </Project>

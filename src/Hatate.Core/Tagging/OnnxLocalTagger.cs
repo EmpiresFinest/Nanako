@@ -64,18 +64,22 @@ namespace Hatate.Tagging
 
 		private IReadOnlyList<PredictedTag> Tag(byte[] imageBytes, string modelFolderName, float threshold, CancellationToken ct)
 		{
-			LoadedModel model = this.GetOrLoad(modelFolderName);
+			LoadedModel model = this.Acquire(modelFolderName);
 
-			ct.ThrowIfCancellationRequested();
+			try {
+				ct.ThrowIfCancellationRequested();
 
-			DenseTensor<float> input = Preprocess(imageBytes, model);
+				DenseTensor<float> input = Preprocess(imageBytes, model);
 
-			using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> results =
-				model.Session.Run(new[] { NamedOnnxValue.CreateFromTensor(model.InputName, input) });
+				using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> results =
+					model.Session.Run(new[] { NamedOnnxValue.CreateFromTensor(model.InputName, input) });
 
-			float[] confidences = SelectOutput(model, results);
+				float[] confidences = SelectOutput(model, results);
 
-			return Decode(model, confidences, threshold);
+				return Decode(model, confidences, threshold);
+			} finally {
+				this.Release(model);
+			}
 		}
 
 		/*
@@ -84,23 +88,98 @@ namespace Hatate.Tagging
 		============================================
 		*/
 
-		private LoadedModel GetOrLoad(string folderName)
+		/// <summary>
+		/// A loaded model holds its whole network in RAM (a large tagger is well over a
+		/// gigabyte), so only ONE is kept: loading another releases the previous one, and
+		/// a model nobody has used for <see cref="IdleUnloadAfter"/> is unloaded until it's
+		/// needed again. Sessions are reference-counted so a model is never disposed while
+		/// a prediction is still running on it.
+		/// </summary>
+		public static readonly TimeSpan IdleUnloadAfter = TimeSpan.FromMinutes(10);
+
+		private Timer idleTimer;
+
+		public string LoadedModelName
+		{
+			get { lock (this.gate) { return this.cache.Keys.FirstOrDefault(); } }
+		}
+
+		public void Unload()
 		{
 			lock (this.gate) {
-				if (this.cache.TryGetValue(folderName, out LoadedModel cached)) {
-					return cached;
+				this.EvictAllExcept(null);
+			}
+		}
+
+		private LoadedModel Acquire(string folderName)
+		{
+			lock (this.gate) {
+				if (!this.cache.TryGetValue(folderName, out LoadedModel model)) {
+					TagModel meta = this.FindModel(folderName);
+
+					if (meta == null) {
+						throw new InvalidOperationException($"AI model '{folderName}' is not installed in {App.ModelsDirectory}.");
+					}
+
+					// Free the previous model BEFORE loading the next, so switching models
+					// doesn't briefly need room for both.
+					this.EvictAllExcept(null);
+
+					model = LoadedModel.Create(meta);
+					this.cache[folderName] = model;
+
+					if (this.idleTimer == null) {
+						this.idleTimer = new Timer(_ => this.UnloadIfIdle(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+					}
 				}
 
-				TagModel meta = this.FindModel(folderName);
+				model.InUse++;
+				model.LastUsedUtc = DateTime.UtcNow;
 
-				if (meta == null) {
-					throw new InvalidOperationException($"AI model '{folderName}' is not installed in {App.ModelsDirectory}.");
+				return model;
+			}
+		}
+
+		private void Release(LoadedModel model)
+		{
+			lock (this.gate) {
+				model.InUse--;
+				model.LastUsedUtc = DateTime.UtcNow;
+
+				if (model.Evicted && model.InUse == 0) {
+					model.Dispose();
+				}
+			}
+		}
+
+		private void UnloadIfIdle()
+		{
+			lock (this.gate) {
+				foreach (var pair in this.cache.ToList()) {
+					if (pair.Value.InUse == 0 && DateTime.UtcNow - pair.Value.LastUsedUtc >= IdleUnloadAfter) {
+						this.cache.Remove(pair.Key);
+						pair.Value.Evicted = true;
+						pair.Value.Dispose();
+					}
+				}
+			}
+		}
+
+		/// <summary>Drop every cached model except <paramref name="keep"/>. Caller holds the gate.</summary>
+		private void EvictAllExcept(string keep)
+		{
+			foreach (var pair in this.cache.ToList()) {
+				if (keep != null && string.Equals(pair.Key, keep, StringComparison.OrdinalIgnoreCase)) {
+					continue;
 				}
 
-				var loaded = LoadedModel.Create(meta);
-				this.cache[folderName] = loaded;
+				this.cache.Remove(pair.Key);
+				pair.Value.Evicted = true;
 
-				return loaded;
+				// A prediction still running on it disposes it in Release().
+				if (pair.Value.InUse == 0) {
+					pair.Value.Dispose();
+				}
 			}
 		}
 
@@ -125,28 +204,31 @@ namespace Hatate.Tagging
 		{
 			int target = model.TargetSize;
 
+			// Shrink BEFORE padding: a 6000px image used to be decoded, copied twice and
+			// padded to a 6000px square (~300 MB of pixels) only to be resized to ~448px.
+			// Decoding straight to the target size (JPEG even decodes at reduced scale) and
+			// padding the small result gives the same tensor for a fraction of the memory.
 			// Fully qualified: "Image" alone would bind to our own Hatate.Image model.
-			using SixLabors.ImageSharp.Image<Rgba32> img = SixLabors.ImageSharp.Image.Load<Rgba32>(bytes);
+			using SixLabors.ImageSharp.Image<Rgba32> img = LoadFitting(bytes, target);
 
 			// Flatten any transparency onto white (matches drawing over a white canvas).
 			img.Mutate(c => c.BackgroundColor(Color.White));
 
-			int w = img.Width;
-			int h = img.Height;
-			int desired = Math.Max(Math.Max(w, h), target);
+			if (img.Width > target || img.Height > target) {
+				img.Mutate(c => c.Resize(new ResizeOptions {
+					Mode = ResizeMode.Max,
+					Size = new Size(target, target),
+					Sampler = KnownResamplers.Bicubic,
+				}));
+			}
 
-			// Center on a white square at native resolution WITHOUT upscaling, then
-			// resize down to the target (a no-op when desired == target).
-			using var square = new SixLabors.ImageSharp.Image<Rgb24>(desired, desired, new Rgb24(255, 255, 255));
-			int left = (desired - w) / 2;
-			int top = (desired - h) / 2;
+			// Center on a white target-sized square (smaller images are NOT upscaled).
+			using var square = new SixLabors.ImageSharp.Image<Rgb24>(target, target, new Rgb24(255, 255, 255));
+			int left = (target - img.Width) / 2;
+			int top = (target - img.Height) / 2;
 
 			using (SixLabors.ImageSharp.Image<Rgb24> rgb = img.CloneAs<Rgb24>()) {
 				square.Mutate(c => c.DrawImage(rgb, new Point(left, top), 1f));
-			}
-
-			if (desired != target) {
-				square.Mutate(c => c.Resize(target, target, KnownResamplers.Bicubic));
 			}
 
 			DenseTensor<float> tensor = model.Nchw
@@ -187,6 +269,27 @@ namespace Hatate.Tagging
 			});
 
 			return tensor;
+		}
+
+		/// <summary>Decode an image no larger than maxEdge on its longest side.</summary>
+		private static SixLabors.ImageSharp.Image<Rgba32> LoadFitting(byte[] bytes, int maxEdge)
+		{
+			var options = new SixLabors.ImageSharp.Formats.DecoderOptions();
+
+			try {
+				ImageInfo info = SixLabors.ImageSharp.Image.Identify(bytes);
+
+				if (info.Width > maxEdge || info.Height > maxEdge) {
+					options = new SixLabors.ImageSharp.Formats.DecoderOptions {
+						TargetSize = new Size(maxEdge, maxEdge),
+						Sampler = KnownResamplers.Bicubic,
+					};
+				}
+			} catch {
+				// Let Load report the real problem.
+			}
+
+			return SixLabors.ImageSharp.Image.Load<Rgba32>(options, bytes);
 		}
 
 		/*
@@ -284,9 +387,25 @@ namespace Hatate.Tagging
 		============================================
 		*/
 
-		private sealed class LoadedModel
+		private sealed class LoadedModel : IDisposable
 		{
 			public InferenceSession Session;
+			public int InUse;
+			public DateTime LastUsedUtc;
+			public bool Evicted;
+			private bool disposed;
+
+			public void Dispose()
+			{
+				if (this.disposed) {
+					return;
+				}
+
+				this.disposed = true;
+				this.Session?.Dispose();
+				this.Session = null;
+				this.Tags = null;
+			}
 			public string InputName;
 			public int TargetSize;
 			public bool Nchw;       // input shape [1,3,H,W] (planar) vs [1,H,W,3] (interleaved)

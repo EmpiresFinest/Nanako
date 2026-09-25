@@ -43,6 +43,15 @@ if (!File.Exists(Options.FilePath))
 
 HApp.Init();
 
+// ImageSharp keeps a pool of pixel buffers for reuse; by default it can grow to a
+// sizeable share of the machine's RAM and sits there. Nanako decodes one image at a
+// time, so a small pool loses nothing.
+SixLabors.ImageSharp.Configuration.Default.MemoryAllocator =
+    SixLabors.ImageSharp.Memory.MemoryAllocator.Create(new SixLabors.ImageSharp.Memory.MemoryAllocatorOptions
+    {
+        MaximumPoolSizeMegabytes = 64,
+    });
+
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddRazorComponents()
@@ -116,32 +125,18 @@ app.MapGet("/img/local/{index:int}", (int index, SearchSession session) =>
 // Serve the FULL original file for a result (by session index) straight from Hydrus,
 // with its real content-type + range support — so the review UI can play a video or
 // animate a GIF, and any file can be opened at full resolution in a new tab.
-app.MapGet("/file/local/{index:int}", async (int index, SearchSession session) =>
+app.MapGet("/file/local/{index:int}", async (int index, SearchSession session, HttpContext ctx) =>
 {
     var results = session.Results;
 
-    if (index < 0 || index >= results.Count)
+    if (index < 0 || index >= results.Count || string.IsNullOrEmpty(results[index].HydrusFileId))
     {
         return Microsoft.AspNetCore.Http.Results.NotFound();
     }
 
-    var r = results[index];
-
-    if (string.IsNullOrEmpty(r.HydrusFileId))
-    {
-        return Microsoft.AspNetCore.Http.Results.NotFound();
-    }
-
-    byte[]? bytes = await HApp.hydrusApi.GetFileBytesAsync(r.HydrusFileId);
-
-    if (bytes is null || bytes.Length == 0)
-    {
-        return Microsoft.AspNetCore.Http.Results.NotFound();
-    }
-
-    string contentType = string.IsNullOrEmpty(r.Mime) ? "application/octet-stream" : r.Mime;
-
-    return Microsoft.AspNetCore.Http.Results.File(bytes, contentType, enableRangeProcessing: true);
+    // Streamed, not buffered: reading the whole file first put every opened video
+    // (hundreds of MB) into memory at once.
+    return await ProxyHydrusFileAsync(results[index].HydrusFileId, ctx);
 });
 
 // Serve a file's Hydrus thumbnail by file id for the AI Vision tab's grid (its

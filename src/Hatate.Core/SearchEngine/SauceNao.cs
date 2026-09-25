@@ -11,6 +11,8 @@ namespace Hatate
 {
 	class SauceNao
 	{
+		private static readonly HttpClient httpClient = new HttpClient();
+
 		private const string BLOCKED_GIF = "images/static/blocked.gif";
 
 		private List<Match> matches = new List<Match>();
@@ -99,9 +101,6 @@ namespace Hatate
 				return null; // May happen if the file is in use
 			}
 
-			MultipartFormDataContent form = new MultipartFormDataContent();
-			form.Add(new StreamContent(fs), "file", "image.jpg");
-
 			string url = "https://saucenao.com/search.php";
 
 			// Add API key if available
@@ -110,21 +109,24 @@ namespace Hatate
 				url += "&output_type=2";
 			}
 
-			HttpClient httpClient = new HttpClient(new HttpClientHandler());
-			HttpResponseMessage response = await httpClient.PostAsync(url, form);
+			// One shared client: a new HttpClient per search leaked a connection pool
+			// (and its sockets) every time the monitor looked a file up.
+			using (fs)
+			using (MultipartFormDataContent form = new MultipartFormDataContent()) {
+				form.Add(new StreamContent(fs), "file", "image.jpg");
 
-			fs.Close();
-			fs.Dispose();
+				using (HttpResponseMessage response = await httpClient.PostAsync(url, form)) {
+					// Rate-limit / temporary-unavailable HTTP codes: 429 Too Many Requests,
+					// 503 Service Unavailable, 509 Bandwidth Limit Exceeded.
+					int statusCode = (int)response.StatusCode;
 
-			// Rate-limit / temporary-unavailable HTTP codes: 429 Too Many Requests,
-			// 503 Service Unavailable, 509 Bandwidth Limit Exceeded.
-			int statusCode = (int)response.StatusCode;
+					if (statusCode == 429 || statusCode == 503 || statusCode == 509) {
+						this.rateLimited = true;
+					}
 
-			if (statusCode == 429 || statusCode == 503 || statusCode == 509) {
-				this.rateLimited = true;
+					return await response.Content.ReadAsStringAsync();
+				}
 			}
-
-			return await response.Content.ReadAsStringAsync();
 		}
 
 		/// <summary>

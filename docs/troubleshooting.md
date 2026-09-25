@@ -55,6 +55,12 @@ On plain-HTTP addresses Nanako falls back to an older copy method. If your brows
 
 The browser lost its live connection to Nanako — normal when a phone locks its screen. It reconnects by itself; if the server no longer has the old session, the page reloads. Anything held on the server — Browse results, AI Vision files, archive/delete sessions — is still there afterwards.
 
+### Nanako is using a lot of memory
+
+Look at the **Memory** card on the [Dashboard](dashboard.md#memory). Normal use is a few hundred MB, plus the size of the local AI model while one is loaded. The model unloads itself after 10 minutes idle; **Free memory** unloads it at once.
+
+Only one AI model is kept in memory at a time, so switching models doesn't add up. To put a hard ceiling on the container, set a memory limit in its Unraid settings (Advanced view → *Extra Parameters*, e.g. `--memory=2g`), and .NET collects more eagerly to stay under it. Allow at least 1 GB more than your AI model's size.
+
 ### A new feature or doc change doesn't appear
 
 Pull the latest image and recreate the container. On Unraid, use the container's **Force update**.

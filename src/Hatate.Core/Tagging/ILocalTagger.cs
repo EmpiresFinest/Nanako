@@ -19,6 +19,12 @@ namespace Hatate.Tagging
 		/// <summary>Re-scan the models directory (call after a model is added/removed).</summary>
 		void RefreshModels();
 
+		/// <summary>The model currently held in memory, or null when none is loaded.</summary>
+		string LoadedModelName { get; }
+
+		/// <summary>Release the loaded model's memory; it reloads on the next prediction.</summary>
+		void Unload();
+
 		/// <summary>
 		/// Predict tags for an image. Returns every tag above <paramref name="threshold"/>,
 		/// sorted by confidence descending. Does NOT apply the whitelist/ignoreds — callers
