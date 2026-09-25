@@ -138,6 +138,28 @@
                     <kbd>Enter</kbd> adds · <kbd>Enter</kbd> on an empty box archives · <kbd>Esc</kbd> back to the image
                 </div>
 
+                @if (QuickTags.Count > 0)
+                {
+                    <div class="flt-quick">
+                        @foreach (var q in QuickTags)
+                        {
+                            var quick = q;
+                            string name = quick.Tag.Trim();
+                            bool queued = unit is not null && IsQueued(unit, name);
+                            bool has = !queued && f is not null && f.AllTags.Contains(name, StringComparer.OrdinalIgnoreCase);
+                            <button class="flt-quick-btn @(queued ? "on" : "") @(has ? "has" : "")"
+                                    title="@(queued ? "Queued — press again to un-queue" : has ? "Already on this file" : "Queue this tag")"
+                                    @onclick="() => ToggleQuickTag(name)" disabled="@(unit is null || Flt.IsCommitting)">
+                                <span class="flt-quick-tag">@(queued ? "✓ " : has ? "• " : "")@name</span>
+                                @if (!string.IsNullOrEmpty(quick.Key))
+                                {
+                                    <kbd>@FilterKeys.Display(quick.Key)</kbd>
+                                }
+                            </button>
+                        }
+                    </div>
+                }
+
                 @if (unit is { HasTagChanges: true })
                 {
                     <div class="flt-chips">
@@ -716,6 +738,16 @@ else
             return;
         }
 
+        // Quick tags come first, so a key the user bound (PageDown, say) wins over its
+        // built-in meaning.
+        var quick = FilterKeys.Match(e.Key);
+
+        if (quick is not null)
+        {
+            ToggleQuickTag(quick.Tag.Trim());
+            return;
+        }
+
         switch (e.Key)
         {
             case "ArrowRight": case "a": case "A": await DecideAsync(Decision.Archive); break;
@@ -734,6 +766,34 @@ else
     }
 
     /* ----- tagging ----- */
+
+    private static List<Opt.FilterQuickTag> QuickTags =>
+        (Opt.Default.FilterQuickTags ?? new List<Opt.FilterQuickTag>())
+            .Where(q => !string.IsNullOrWhiteSpace(q.Tag))
+            .ToList();
+
+    private static bool IsQueued(FilterService.FilterUnit unit, string tag) =>
+        unit.PendingTags.Any(t => string.Equals(t.Tag, tag, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Queue a quick tag on the card on screen, or un-queue it when it already is.</summary>
+    private void ToggleQuickTag(string tag)
+    {
+        var unit = Flt.Current;
+
+        if (unit is null || string.IsNullOrWhiteSpace(tag))
+        {
+            return;
+        }
+
+        if (IsQueued(unit, tag))
+        {
+            Flt.RemoveTag(unit, tag);
+        }
+        else
+        {
+            Flt.AddTag(unit, tag);
+        }
+    }
 
     private void FocusTags()
     {

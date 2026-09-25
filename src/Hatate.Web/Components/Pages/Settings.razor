@@ -655,6 +655,88 @@
     </div>
 }
 
+@* ================= Archive/delete ================= *@
+@if (tab == "filter")
+{
+    var quickTags = Cfg.S.FilterQuickTags ??= new List<Hatate.Properties.Settings.FilterQuickTag>();
+
+    <div class="card mb-3">
+        <div class="card-header">Quick tags <span class="text-secondary small">— used by the <a href="filter">Archive/Delete</a> filter</span></div>
+        <div class="card-body">
+            <p class="small text-secondary">
+                One-press tags for triage. Each shows as a button under the filter's tag box, and its key queues the
+                tag on the card on screen (press again to un-queue it). They're written on Commit like typed tags,
+                to the filter's tag service. Handy for marking files for a later pass, e.g. <code>reaction:unsorted</code>.
+            </p>
+
+            @for (int i = 0; i < quickTags.Count; i++)
+            {
+                var index = i;
+                var quick = quickTags[i];
+                bool listening = listeningIndex == index;
+                string? builtIn = FilterKeys.BuiltInAction(quick.Key);
+                bool duplicate = !string.IsNullOrEmpty(quick.Key) && quickTags.Take(index)
+                    .Any(o => FilterKeys.Normalize(o.Key) == FilterKeys.Normalize(quick.Key));
+
+                <div class="row g-2 align-items-center mb-1">
+                    <div class="col-sm-6">
+                        <input class="form-control form-control-sm font-monospace" placeholder="namespace:tag" aria-label="Tag"
+                               @bind="quick.Tag" />
+                    </div>
+                    <div class="col-8 col-sm-4 d-flex gap-1">
+                        <button type="button" class="btn btn-sm flex-grow-1 @(listening ? "btn-warning" : "btn-outline-secondary")"
+                                title="Click, then press the key to use"
+                                @onclick="() => listeningIndex = index"
+                                @onkeydown="e => CaptureKey(e, quick, index)" @onkeydown:preventDefault="listening"
+                                @onblur="() => StopListening(index)">
+                            @if (listening)
+                            {
+                                <text>Press a key… (Esc cancels)</text>
+                            }
+                            else if (string.IsNullOrEmpty(quick.Key))
+                            {
+                                <text>Set key</text>
+                            }
+                            else
+                            {
+                                <kbd>@FilterKeys.Display(quick.Key)</kbd>
+                            }
+                        </button>
+                        @if (!string.IsNullOrEmpty(quick.Key))
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-secondary" title="No key (button only)" @onclick="() => quick.Key = string.Empty">✕</button>
+                        }
+                    </div>
+                    <div class="col-4 col-sm-2">
+                        <button type="button" class="btn btn-sm btn-outline-danger w-100" @onclick="() => RemoveQuickTag(index)">Remove</button>
+                    </div>
+                </div>
+                @if (duplicate)
+                {
+                    <div class="form-text text-warning mb-2">Same key as a quick tag above — only that one will fire.</div>
+                }
+                else if (builtIn is not null)
+                {
+                    <div class="form-text mb-2">
+                        Replaces <em>@builtIn</em> in the filter.
+                        @if (builtIn.Contains("comic page"))
+                        {
+                            <text><kbd>,</kbd> and <kbd>.</kbd> still page through comics.</text>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="mb-2"></div>
+                }
+            }
+
+            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="AddQuickTag">+ Add quick tag</button>
+            <div class="form-text">Esc, Enter and Tab can't be used — the filter needs them. Remember to <strong>Save settings</strong>.</div>
+        </div>
+    </div>
+}
+
 @* ================= hyshare ================= *@
 @if (tab == "hyshare")
 {
@@ -719,6 +801,7 @@
         ("tagging", "Tagging"),
         ("automation", "Automation"),
         ("ai", "AI tagging"),
+        ("filter", "Archive/delete"),
         ("hyshare", "hyshare"),
     };
 
@@ -877,6 +960,58 @@
     }
 
     private void SaveAll() => Cfg.Save();
+
+    /* ----- Archive/delete quick tags ----- */
+
+    private int listeningIndex = -1;
+
+    private void CaptureKey(KeyboardEventArgs e, Hatate.Properties.Settings.FilterQuickTag quick, int index)
+    {
+        if (listeningIndex != index || e.CtrlKey || e.AltKey || e.MetaKey)
+        {
+            return;
+        }
+
+        if (e.Key == "Escape")
+        {
+            listeningIndex = -1;
+            return;
+        }
+
+        // Modifiers on their own, Enter, Tab... keep waiting for a usable key.
+        if (!FilterKeys.CanBind(e.Key))
+        {
+            return;
+        }
+
+        quick.Key = FilterKeys.Normalize(e.Key);
+        listeningIndex = -1;
+    }
+
+    private void StopListening(int index)
+    {
+        if (listeningIndex == index)
+        {
+            listeningIndex = -1;
+        }
+    }
+
+    private void AddQuickTag()
+    {
+        (Cfg.S.FilterQuickTags ??= new List<Hatate.Properties.Settings.FilterQuickTag>())
+            .Add(new Hatate.Properties.Settings.FilterQuickTag());
+    }
+
+    private void RemoveQuickTag(int index)
+    {
+        var list = Cfg.S.FilterQuickTags;
+
+        if (list is not null && index >= 0 && index < list.Count)
+        {
+            list.RemoveAt(index);
+            listeningIndex = -1;
+        }
+    }
 
     private async Task TestConnection()
     {

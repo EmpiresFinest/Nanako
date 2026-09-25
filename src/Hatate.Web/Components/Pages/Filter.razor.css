@@ -339,6 +339,57 @@
     font-size: 0.9em;
 }
 
+/* ---- Quick tags: one-press tags under the tag box ---- */
+.flt-quick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    margin-bottom: 0.5rem;
+}
+
+.flt-quick-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    max-width: 100%;
+    padding: 0.2rem 0.3rem 0.2rem 0.55rem;
+    border: 1px dashed rgba(124, 140, 248, 0.6);
+    border-radius: 1rem;
+    background: transparent;
+    color: var(--hn-text);
+    font-size: 0.78rem;
+}
+
+.flt-quick-btn:hover:not(:disabled) {
+    background: var(--hn-accent-soft);
+}
+
+.flt-quick-btn.on {
+    border-style: solid;
+    background: var(--hn-accent-soft);
+}
+
+.flt-quick-btn.has {
+    border-color: rgba(61, 220, 132, 0.45);
+    color: #9ceabd;
+}
+
+.flt-quick-tag {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.flt-quick-btn kbd {
+    padding: 0 0.25rem;
+    border: 1px solid #3d4550;
+    border-bottom-width: 2px;
+    border-radius: 0.25rem;
+    background: var(--hn-panel-2);
+    color: var(--hn-text-dim);
+    font-size: 0.85em;
+}
+
 .flt-chips {
     display: flex;
     flex-wrap: wrap;

@@ -29,6 +29,7 @@ Press **Start filter**. Files already in the Hydrus trash are never included.
 | Undo | — | <kbd>Z</kbd> or <kbd>Backspace</kbd> | ↶ Undo |
 | Previous / next page of a comic | ‹ › | <kbd>,</kbd> / <kbd>.</kbd> | |
 | Jump to the tag box | 🏷 | <kbd>T</kbd> | |
+| Queue a [quick tag](#quick-tags) | — | its key, e.g. <kbd>PgDn</kbd> | its button in the tag panel |
 | Scan with the local model | — | <kbd>G</kbd> | ✨ Local |
 | Scan with the LLM | — | <kbd>L</kbd> | 🌐 LLM |
 | Show size, dimensions and type in the top bar | ⓘ | <kbd>I</kbd> | |
@@ -55,6 +56,16 @@ The **tag panel** sits beside the image on a wide screen, and is a sheet you ope
 Queued tags show as chips under the box; ✕ removes one. On a comic card the tags apply to **every page**.
 
 Like the decisions, tag changes are only queued — they're written by the same **Commit**. Typed tags go to the tag service picked under *While filtering* (falling back to the Browse tag editor's service, then your destination tag service). Cards you delete are never tagged or untagged.
+
+### Quick tags
+
+Quick tags are one-press tags for things you mark over and over — out of the box, <kbd>PgDn</kbd> queues `reaction:unsorted`, for sorting reaction images later. Each shows as a dashed button under the tag box:
+
+- Press its key or tap the button to queue the tag on the card on screen. It becomes a normal queued chip and is written on Commit, to the same tag service as typed tags.
+- Press again to un-queue it. A ✓ means it's queued; a green • means the file already has the tag.
+- The keys don't fire while you're typing in the tag box — press <kbd>Esc</kbd> first.
+
+Set them up under Settings → [Archive/delete](settings.md#archivedelete): any number of tags, each with an optional key. A key the filter already uses takes the quick tag's meaning instead — <kbd>PgDn</kbd> normally moves to the next page of a comic, and <kbd>,</kbd> / <kbd>.</kbd> still do that.
 
 ### Removing tags a file already has
 

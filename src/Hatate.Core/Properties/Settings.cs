@@ -433,6 +433,22 @@ namespace Hatate.Properties
 		// AI Vision endpoint.
 		public string FilterAutoScan { get; set; } = "";
 
+		// One-press tags for the filter: each queues (or un-queues) its tag on the card
+		// on screen, from a button in the tag panel or its key. Key holds the browser's
+		// KeyboardEvent.key ("PageDown", "r", "F2"...); empty = button only. Replace, as
+		// with the prompt templates, so the seed isn't appended to a saved list.
+		[JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+		public System.Collections.Generic.List<FilterQuickTag> FilterQuickTags { get; set; } =
+			new System.Collections.Generic.List<FilterQuickTag> {
+				new FilterQuickTag { Tag = "reaction:unsorted", Key = "PageDown" },
+			};
+
+		public sealed class FilterQuickTag
+		{
+			public string Tag { get; set; } = "";
+			public string Key { get; set; } = "";
+		}
+
 		#endregion
 
 		#region Better-image rules

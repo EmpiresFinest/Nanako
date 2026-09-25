@@ -89,6 +89,12 @@ Used by [Browse](browse.md#sharing-with-hyshare).
 | Share tag prefix | `hyshare:` | Must match hyshare's `HYSHARE_SEARCH_PREFIX` |
 | Share tag service | — | The tag service hyshare searches (usually *my tags*) |
 
+## Archive/delete
+
+| Setting | Default | |
+|---|---|---|
+| Quick tags | `reaction:unsorted` on <kbd>PgDn</kbd> | One-press tags for the [archive/delete filter](archive-delete.md#quick-tags). Each has a tag and an optional key: click the key button, then press the key you want. A key the filter already uses takes on the new meaning (a note says what it replaces); Esc, Enter and Tab can't be used |
+
 ## Settings kept on other pages
 
 | Page | Saved automatically |
