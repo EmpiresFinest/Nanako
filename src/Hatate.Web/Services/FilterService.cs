@@ -61,6 +61,13 @@ namespace Hatate.Web.Services
 			/// <summary>Tags queued for every file of this card.</summary>
 			public List<PendingTag> PendingTags { get; } = new List<PendingTag>();
 
+			/// <summary>Existing tags queued for removal from every file of this card that has them.</summary>
+			public List<string> RemovedTags { get; } = new List<string>();
+
+			public bool HasTagChanges => this.PendingTags.Count > 0 || this.RemovedTags.Count > 0;
+
+			public bool IsRemoved(string tag) => this.RemovedTags.Contains(tag, StringComparer.OrdinalIgnoreCase);
+
 			public IReadOnlyList<BrowseService.BrowseItem> Files => this.Group.Files;
 			public bool IsStack => this.Group.IsStack;
 			public BrowseService.BrowseItem Current => this.Group.Files[Math.Clamp(this.PageIndex, 0, this.Group.Files.Count - 1)];
@@ -129,9 +136,14 @@ namespace Hatate.Web.Services
 		public int TaggedFileCount =>
 			this.units.Where(u => u.Decision != Decision.Delete && u.PendingTags.Count > 0).Sum(u => u.Files.Count);
 
-		/// <summary>True when a Commit would write something (a decision or a queued tag).</summary>
+		/// <summary>Files that would lose an existing tag on Commit.</summary>
+		public int UntaggedFileCount =>
+			this.units.Where(u => u.Decision != Decision.Delete && u.RemovedTags.Count > 0)
+				.Sum(u => u.Files.Count(f => f.AllTags.Any(u.IsRemoved)));
+
+		/// <summary>True when a Commit would write something (a decision or a queued tag change).</summary>
 		public bool HasPendingWrites =>
-			this.units.Any(u => u.Decision == Decision.Archive || u.Decision == Decision.Delete || u.PendingTags.Count > 0);
+			this.units.Any(u => u.Decision == Decision.Archive || u.Decision == Decision.Delete || u.HasTagChanges);
 
 		/// <summary>Raised whenever state changes so the page can re-render.</summary>
 		public event Action Changed;
@@ -328,9 +340,32 @@ namespace Hatate.Web.Services
 				return false;
 			}
 
+			// Re-adding a tag queued for removal just cancels the removal.
+			if (unit.IsRemoved(value)) {
+				unit.RemovedTags.RemoveAll(t => string.Equals(t, value, StringComparison.OrdinalIgnoreCase));
+				this.Notify();
+				return true;
+			}
+
 			unit.PendingTags.Add(new PendingTag { Tag = value, Source = source, Confidence = confidence });
 			this.Notify();
 			return true;
+		}
+
+		/// <summary>Queue an existing tag for removal from every file of the card, or cancel that.</summary>
+		public void ToggleRemoveExisting(FilterUnit unit, string tag)
+		{
+			if (this.IsCommitting || unit == null || string.IsNullOrWhiteSpace(tag)) {
+				return;
+			}
+
+			if (unit.IsRemoved(tag)) {
+				unit.RemovedTags.RemoveAll(t => string.Equals(t, tag, StringComparison.OrdinalIgnoreCase));
+			} else {
+				unit.RemovedTags.Add(tag);
+			}
+
+			this.Notify();
 		}
 
 		public void RemoveTag(FilterUnit unit, string tag)
@@ -345,11 +380,12 @@ namespace Hatate.Web.Services
 
 		public void ClearTags(FilterUnit unit)
 		{
-			if (this.IsCommitting || unit == null || unit.PendingTags.Count == 0) {
+			if (this.IsCommitting || unit == null || !unit.HasTagChanges) {
 				return;
 			}
 
 			unit.PendingTags.Clear();
+			unit.RemovedTags.Clear();
 			this.Notify();
 		}
 
@@ -504,6 +540,7 @@ namespace Hatate.Web.Services
 			List<BrowseService.BrowseItem> delete = this.FilesWith(Decision.Delete);
 			int skipped = this.SkipCount;
 			int taggedFiles = this.TaggedFileCount;
+			int untaggedFiles = this.UntaggedFileCount;
 
 			this.IsCommitting = true;
 			this.LastError = null;
@@ -527,6 +564,12 @@ namespace Hatate.Web.Services
 
 				if (tagProblem != null) {
 					problems.Add(tagProblem);
+				}
+
+				string removeProblem = await this.RemoveQueuedTagsAsync();
+
+				if (removeProblem != null) {
+					problems.Add(removeProblem);
 				}
 
 				string statusProblem = await this.RemoveStatusTagsAsync(archive);
@@ -562,6 +605,7 @@ namespace Hatate.Web.Services
 				this.ScanMessage = null;
 				this.LastCommitSummary = $"Committed: {archive.Count} file(s) archived · {delete.Count} moved to the Hydrus trash · {skipped} skipped"
 					+ (taggedFiles > 0 ? $" · tags written to {taggedFiles} file(s)" : "")
+					+ (untaggedFiles > 0 ? $" · tags removed from {untaggedFiles} file(s)" : "")
 					+ ".";
 
 				if (problems.Count > 0) {
@@ -655,6 +699,51 @@ namespace Hatate.Web.Services
 						problems.Add("Some tags could not be written — the API key may lack the \"edit file tags\" permission.");
 					}
 				}
+			}
+
+			return problems.Count == 0 ? null : string.Join(" ", problems.Distinct());
+		}
+
+		/// <summary>
+		/// Remove the existing tags queued for removal on decided cards that aren't being
+		/// deleted, from the files that carry them. Hydrus can only delete from LOCAL tag
+		/// services, so a tag that exists only on a remote service (or only through a
+		/// sibling/parent) is reported rather than silently kept. Null when all went well.
+		/// </summary>
+		private async Task<string> RemoveQueuedTagsAsync()
+		{
+			var byTag = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+
+			foreach (FilterUnit unit in this.units.Take(this.Index).Where(u => u.Decision != Decision.Delete)) {
+				foreach (string tag in unit.RemovedTags) {
+					var carrying = unit.Files
+						.Where(f => f.AllTags.Contains(tag, StringComparer.OrdinalIgnoreCase))
+						.Select(f => f.FileId);
+
+					if (!byTag.TryGetValue(tag, out HashSet<string> ids)) {
+						ids = new HashSet<string>();
+						byTag[tag] = ids;
+					}
+
+					ids.UnionWith(carrying);
+				}
+			}
+
+			var problems = new List<string>();
+			var stuck = new List<string>();
+
+			foreach (var entry in byTag.Where(e => e.Value.Count > 0)) {
+				var found = new List<string>();
+
+				if (!await App.hydrusApi.RemoveTagsFromFilesAsync(entry.Value, new[] { entry.Key }, found)) {
+					problems.Add("Some tags could not be removed — the API key may lack the \"edit file tags\" permission.");
+				} else if (found.Count == 0) {
+					stuck.Add(entry.Key);
+				}
+			}
+
+			if (stuck.Count > 0) {
+				problems.Add("Not removed, because they aren't stored on a local tag service (they come from a remote service or a sibling/parent): " + string.Join(", ", stuck) + ".");
 			}
 
 			return problems.Count == 0 ? null : string.Join(" ", problems.Distinct());

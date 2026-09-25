@@ -422,6 +422,42 @@
     gap: 0.25rem;
 }
 
+/* Existing tags: a small ✕ queues a removal, ↶ takes it back. */
+.flt-have {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.15rem;
+    padding: 0.1rem 0.1rem 0.1rem 0.45rem;
+    border-radius: 0.3rem;
+    background: #212529;
+    font-size: 0.75rem;
+    line-height: 1.3;
+    word-break: break-word;
+}
+
+.flt-have button,
+.flt-pending.removing button {
+    border: none;
+    background: transparent;
+    color: inherit;
+    opacity: 0.55;
+    padding: 0 0.3rem;
+    line-height: 1;
+}
+
+.flt-have button:hover,
+.flt-have button:focus-visible {
+    opacity: 1;
+    color: #ff8a8a;
+}
+
+.flt-have.removing,
+.flt-pending.removing {
+    border: 1px solid rgba(255, 107, 107, 0.45);
+    background: rgba(255, 107, 107, 0.12);
+    color: #ffb3b3;
+}
+
 /* ---- Bottom buttons (within thumb reach) ---- */
 .flt-bottom {
     display: grid;

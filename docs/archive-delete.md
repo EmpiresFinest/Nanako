@@ -54,7 +54,13 @@ The **tag panel** sits beside the image on a wide screen, and is a sheet you ope
 
 Queued tags show as chips under the box; ✕ removes one. On a comic card the tags apply to **every page**.
 
-Like the decisions, tags are only queued — they're written by the same **Commit**. Typed tags go to the tag service picked under *While filtering* (falling back to the Browse tag editor's service, then your destination tag service). Cards you delete are never tagged.
+Like the decisions, tag changes are only queued — they're written by the same **Commit**. Typed tags go to the tag service picked under *While filtering* (falling back to the Browse tag editor's service, then your destination tag service). Cards you delete are never tagged or untagged.
+
+### Removing tags a file already has
+
+The file's current tags are listed under **On this file** at the bottom of the panel. Press the ✕ beside one to queue its removal: it turns red and struck through, and also appears among the queued chips. ↶ keeps it after all, as does typing the same tag again. On a comic card the removal applies to every page that has the tag.
+
+Hydrus can only remove tags from **local** tag services. If a tag comes only from a remote service such as the PTR, or only appears because of a sibling or parent, the commit leaves it in place and says so.
 
 ## AI scan
 
@@ -85,7 +91,7 @@ It only touches archived files, only tags they actually carry, and only **local*
 
 Just like in Hydrus, decisions are only **queued**. Press **Commit** at the top right whenever you like — you don't have to finish the queue first:
 
-1. The review sheet shows how many files will be archived, deleted, tagged and cleared of status tags.
+1. The review sheet shows how many files will be archived, deleted, tagged, have tags removed, and be cleared of status tags.
 2. Every card marked for deletion appears as a thumbnail. **Tap one to keep it** — it becomes a skip.
 3. Press **Commit**, and Nanako archives, trashes and tags the files in Hydrus.
 

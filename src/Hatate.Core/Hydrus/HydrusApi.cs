@@ -1453,9 +1453,11 @@ namespace Hatate
 		/// Remove tags from many files at once, from every LOCAL tag service that actually
 		/// holds them — the batch form of <see cref="RemoveTagFromLocalServices"/>. Reads the
 		/// files' metadata once, then issues one delete per (service, tag) carrying just the
-		/// hashes that have it, so nothing is deleted where it was never present.
+		/// hashes that have it, so nothing is deleted where it was never present. When given,
+		/// <paramref name="found"/> collects the tags that were present in a local service
+		/// (the rest live only on a remote service or come from a sibling/parent).
 		/// </summary>
-		public async Task<bool> RemoveTagsFromFilesAsync(IEnumerable<string> fileIds, IEnumerable<string> tags)
+		public async Task<bool> RemoveTagsFromFilesAsync(IEnumerable<string> fileIds, IEnumerable<string> tags, ICollection<string> found = null)
 		{
 			List<string> wanted = (tags ?? Enumerable.Empty<string>())
 				.Where(t => !string.IsNullOrWhiteSpace(t))
@@ -1513,6 +1515,10 @@ namespace Hatate
 
 						if (tag == null || !wanted.Contains(tag)) {
 							continue;
+						}
+
+						if (found != null && !found.Contains(tag)) {
+							found.Add(tag);
 						}
 
 						if (!toDelete.TryGetValue(service.Name, out Dictionary<string, List<string>> byTag)) {

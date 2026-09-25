@@ -21,9 +21,9 @@
             <span class="flt-count archive" title="Files marked archive">@Flt.ArchiveFileCount</span>
             <span class="flt-count delete" title="Files marked delete">@Flt.DeleteFileCount</span>
             <span class="flt-count skip" title="Cards skipped">@Flt.SkipCount</span>
-            @if (unit is { PendingTags.Count: > 0 })
+            @if (unit is { HasTagChanges: true })
             {
-                <span class="flt-count tag" title="Tags queued for this card">@unit.PendingTags.Count</span>
+                <span class="flt-count tag" title="Tag changes queued for this card">@(unit.PendingTags.Count + unit.RemovedTags.Count)</span>
             }
             <span class="flt-spacer"></span>
             @if (showInfo && f is not null)
@@ -108,9 +108,9 @@
             <aside class="flt-side @(sideOpen ? "open" : "")">
                 <div class="flt-side-head">
                     <span class="fw-semibold">Tags</span>
-                    @if (unit is { PendingTags.Count: > 0 })
+                    @if (unit is { HasTagChanges: true })
                     {
-                        <span class="small text-secondary">@unit.PendingTags.Count queued</span>
+                        <span class="small text-secondary">@(unit.PendingTags.Count + unit.RemovedTags.Count) queued</span>
                     }
                     <button class="flt-icon flt-side-toggle ms-auto" title="Hide" @onclick="() => sideOpen = false">✕</button>
                 </div>
@@ -138,7 +138,7 @@
                     <kbd>Enter</kbd> adds · <kbd>Enter</kbd> on an empty box archives · <kbd>Esc</kbd> back to the image
                 </div>
 
-                @if (unit is { PendingTags.Count: > 0 })
+                @if (unit is { HasTagChanges: true })
                 {
                     <div class="flt-chips">
                         @foreach (var pending in unit.PendingTags.ToList())
@@ -149,8 +149,16 @@
                                 <button title="Remove" @onclick="() => Flt.RemoveTag(unit, tag.Tag)">✕</button>
                             </span>
                         }
+                        @foreach (var removed in unit.RemovedTags.ToList())
+                        {
+                            var tag = removed;
+                            <span class="flt-pending removing" title="Will be removed from this card on Commit">
+                                <s>@tag</s>
+                                <button title="Keep this tag" @onclick="() => Flt.ToggleRemoveExisting(unit, tag)">↶</button>
+                            </span>
+                        }
                     </div>
-                    <button class="btn btn-sm btn-outline-secondary w-100 mb-2" @onclick="() => Flt.ClearTags(unit)">Clear queued tags</button>
+                    <button class="btn btn-sm btn-outline-secondary w-100 mb-2" @onclick="() => Flt.ClearTags(unit)">Clear queued changes</button>
                 }
 
                 <div class="flt-scan">
@@ -266,9 +274,22 @@
                         {
                             <div class="flt-side-title">On this file</div>
                             <div class="flt-tags">
-                                @foreach (var tag in f.AllTags.OrderBy(t => t, StringComparer.OrdinalIgnoreCase).Take(100))
+                                @foreach (var existing in f.AllTags.OrderBy(t => t, StringComparer.OrdinalIgnoreCase).Take(100))
                                 {
-                                    <span class="badge bg-dark fw-normal">@tag</span>
+                                    var tag = existing;
+                                    bool removing = unit!.IsRemoved(tag);
+                                    <span class="flt-have @(removing ? "removing" : "")">
+                                        @if (removing)
+                                        {
+                                            <s>@tag</s>
+                                            <button title="Keep this tag" @onclick="() => Flt.ToggleRemoveExisting(unit, tag)">↶</button>
+                                        }
+                                        else
+                                        {
+                                            @tag
+                                            <button title="@(unit.IsStack ? "Remove from every page of this card on Commit" : "Remove on Commit")" @onclick="() => Flt.ToggleRemoveExisting(unit, tag)">✕</button>
+                                        }
+                                    </span>
                                 }
                             </div>
                         }
@@ -302,6 +323,10 @@
                         @if (Flt.TaggedFileCount > 0)
                         {
                             <li><strong>@Flt.TaggedFileCount</strong> file(s) tagged (@Flt.TaggedCardCount card(s))</li>
+                        }
+                        @if (Flt.UntaggedFileCount > 0)
+                        {
+                            <li><strong>@Flt.UntaggedFileCount</strong> file(s) lose a tag you removed</li>
                         }
                         @if (statusFiles > 0)
                         {
@@ -388,6 +413,10 @@ else
                         @if (Flt.TaggedFileCount > 0)
                         {
                             <text> · @Flt.TaggedFileCount to tag</text>
+                        }
+                        @if (Flt.UntaggedFileCount > 0)
+                        {
+                            <text> · @Flt.UntaggedFileCount to untag</text>
                         }
                     </div>
                 </div>
