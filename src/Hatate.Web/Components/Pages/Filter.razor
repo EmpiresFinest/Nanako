@@ -32,7 +32,12 @@
                     @f.Width×@f.Height · @f.PrettySize · <span class="font-monospace">@f.Mime</span>@(f.PrettyDuration != null ? $" · {f.PrettyDuration}" : "")@(f.HasAudio ? " · 🔊" : "")
                 </span>
             }
-            <button class="flt-icon flt-side-toggle @(sideOpen ? "on" : "")" title="Tags (T)" @onclick="ToggleSide">🏷</button>
+            <button class="flt-icon flt-side-toggle @(sideOpen ? "on" : "")" title="Tags (T)" @onclick="ToggleSide">
+                🏷@if (unit is { HasTagChanges: true })
+                {
+                    <span class="flt-badge">@(unit.PendingTags.Count + unit.RemovedTags.Count)</span>
+                }
+            </button>
             <button class="flt-icon @(showInfo ? "on" : "")" title="Details (I)" @onclick="() => showInfo = !showInfo">ⓘ</button>
             <button class="btn btn-sm btn-primary" title="Review and commit (Enter)" @onclick="OpenCommit"
                     disabled="@(Flt.DecidedCount == 0 || Flt.IsCommitting)">
@@ -112,7 +117,11 @@
                     {
                         <span class="small text-secondary">@(unit.PendingTags.Count + unit.RemovedTags.Count) queued</span>
                     }
-                    <button class="flt-icon flt-side-toggle ms-auto" title="Hide" @onclick="() => sideOpen = false">✕</button>
+                    <button class="btn btn-sm btn-outline-secondary flt-more-toggle ms-auto" @onclick="() => moreOpen = !moreOpen"
+                            aria-expanded="@(moreOpen ? "true" : "false")">
+                        @(moreOpen ? "Less ▴" : "More ▾")
+                    </button>
+                    <button class="flt-icon flt-side-toggle" title="Hide" @onclick="() => sideOpen = false">✕</button>
                 </div>
 
                 <div class="flt-tagbox">
@@ -183,6 +192,9 @@
                     <button class="btn btn-sm btn-outline-secondary w-100 mb-2" @onclick="() => Flt.ClearTags(unit)">Clear queued changes</button>
                 }
 
+                @* Scanners, options and file details: always shown beside the image on a wide
+                   screen; behind "More" on a phone so the sheet stays short. *@
+                <div class="flt-side-more @(moreOpen ? "open" : "")">
                 <div class="flt-scan">
                     <button class="btn btn-sm btn-outline-primary" title="Local ONNX tagger (G)" @onclick="ScanAi"
                             disabled="@(unit is null || Flt.IsScanning || Flt.IsCommitting)">
@@ -317,6 +329,7 @@
                         }
                     </div>
                 }
+                </div>
             </aside>
         </div>
 
@@ -582,6 +595,7 @@ else
     private bool deciding;
     private bool showInfo;
     private bool sideOpen;
+    private bool moreOpen;
     private bool muted = true;
     private bool commitOpen;
 

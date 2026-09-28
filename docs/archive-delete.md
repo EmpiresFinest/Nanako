@@ -48,6 +48,8 @@ Videos play muted — tap the sound chip to unmute. A comic card shows its page 
 
 The **tag panel** sits beside the image on a wide screen, and is a sheet you open with 🏷 (or <kbd>T</kbd>) on a phone.
 
+On a phone the sheet sits **under** the image rather than over it, so the image shrinks to stay in view — even with the keyboard open, when the decision buttons also step aside until you're done typing. The sheet keeps to the essentials: the tag box, [quick tags](#quick-tags) and queued chips. **More ▾** opens the rest — the AI scanners and options, the tag service, and the file's current tags. The 🏷 button shows how many tag changes the card has queued.
+
 - Start typing and Hydrus suggests matching tags with their counts. <kbd>↓</kbd> and <kbd>↑</kbd> move through the list, <kbd>Enter</kbd> adds the highlighted one, and clicking a suggestion adds it too.
 - <kbd>Enter</kbd> with text in the box adds exactly what you typed, so new tags work as well.
 - **<kbd>Enter</kbd> on an empty box archives the card**, which makes the usual loop `T`, type, <kbd>Enter</kbd>, <kbd>Enter</kbd> — tag it and move on without touching the mouse.
