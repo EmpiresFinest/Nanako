@@ -145,29 +145,11 @@
                 </div>
                 <div class="flt-hint">
                     <kbd>Enter</kbd> adds · <kbd>Enter</kbd> on an empty box archives · <kbd>Esc</kbd> back to the image
+                    @foreach (var quick in QuickTags.Where(q => !string.IsNullOrEmpty(q.Key)))
+                    {
+                        <text> · <kbd>@FilterKeys.Display(quick.Key)</kbd> queues <code>@quick.Tag.Trim()</code></text>
+                    }
                 </div>
-
-                @if (QuickTags.Count > 0)
-                {
-                    <div class="flt-quick">
-                        @foreach (var q in QuickTags)
-                        {
-                            var quick = q;
-                            string name = quick.Tag.Trim();
-                            bool queued = unit is not null && IsQueued(unit, name);
-                            bool has = !queued && f is not null && f.AllTags.Contains(name, StringComparer.OrdinalIgnoreCase);
-                            <button class="flt-quick-btn @(queued ? "on" : "") @(has ? "has" : "")"
-                                    title="@(queued ? "Queued — press again to un-queue" : has ? "Already on this file" : "Queue this tag")"
-                                    @onclick="() => ToggleQuickTag(name)" disabled="@(unit is null || Flt.IsCommitting)">
-                                <span class="flt-quick-tag">@(queued ? "✓ " : has ? "• " : "")@name</span>
-                                @if (!string.IsNullOrEmpty(quick.Key))
-                                {
-                                    <kbd>@FilterKeys.Display(quick.Key)</kbd>
-                                }
-                            </button>
-                        }
-                    </div>
-                }
 
                 @if (unit is { HasTagChanges: true })
                 {

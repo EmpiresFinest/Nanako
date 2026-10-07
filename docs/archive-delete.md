@@ -29,7 +29,7 @@ Press **Start filter**. Files already in the Hydrus trash are never included.
 | Undo | — | <kbd>Z</kbd> or <kbd>Backspace</kbd> | ↶ Undo |
 | Previous / next page of a comic | ‹ › | <kbd>,</kbd> / <kbd>.</kbd> | |
 | Jump to the tag box | 🏷 | <kbd>T</kbd> | |
-| Queue a [quick tag](#quick-tags) | — | its key, e.g. <kbd>PgDn</kbd> | its button in the tag panel |
+| Queue a [quick tag](#quick-tags) | — | its key, e.g. <kbd>PgDn</kbd> | |
 | Scan with the local model | — | <kbd>G</kbd> | ✨ Local |
 | Scan with the LLM | — | <kbd>L</kbd> | 🌐 LLM |
 | Show size, dimensions and type in the top bar | ⓘ | <kbd>I</kbd> | |
@@ -61,11 +61,11 @@ Like the decisions, tag changes are only queued — they're written by the same 
 
 ### Quick tags
 
-Quick tags are one-press tags for things you mark over and over — out of the box, <kbd>PgDn</kbd> queues `reaction:unsorted`, for sorting reaction images later. Each shows as a dashed button under the tag box:
+Quick tags are one-key tags for things you mark over and over — out of the box, <kbd>PgDn</kbd> queues `reaction:unsorted`, for sorting reaction images later. The tag panel's hint line lists your quick tags and their keys.
 
-- Press its key or tap the button to queue the tag on the card on screen. It becomes a normal queued chip and is written on Commit, to the same tag service as typed tags.
-- Press again to un-queue it. A ✓ means it's queued; a green • means the file already has the tag.
-- The keys don't fire while you're typing in the tag box — press <kbd>Esc</kbd> first.
+- Press the key to queue the tag on the card on screen. It appears with the other queued chips and is written on Commit, to the same tag service as typed tags.
+- Press it again to un-queue it (or use the chip's ✕).
+- The keys don't fire while you're typing in the tag box — press <kbd>Esc</kbd> first. They need a keyboard, so they're for desktop use; on a phone, type the tag instead.
 
 Set them up under Settings → [Archive/delete](settings.md#archivedelete): any number of tags, each with an optional key. A key the filter already uses takes the quick tag's meaning instead — <kbd>PgDn</kbd> normally moves to the next page of a comic, and <kbd>,</kbd> / <kbd>.</kbd> still do that.
 

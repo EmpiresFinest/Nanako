@@ -664,9 +664,10 @@
         <div class="card-header">Quick tags <span class="text-secondary small">— used by the <a href="filter">Archive/Delete</a> filter</span></div>
         <div class="card-body">
             <p class="small text-secondary">
-                One-press tags for triage. Each shows as a button under the filter's tag box, and its key queues the
-                tag on the card on screen (press again to un-queue it). They're written on Commit like typed tags,
-                to the filter's tag service. Handy for marking files for a later pass, e.g. <code>reaction:unsorted</code>.
+                One-key tags for triage: in the filter, a quick tag's key queues its tag on the card on screen
+                (press again to un-queue it), and the tag panel's hint line lists them. They're written on Commit
+                like typed tags, to the filter's tag service. Handy for marking files for a later pass, e.g.
+                <code>reaction:unsorted</code>. A quick tag without a key does nothing.
             </p>
 
             @for (int i = 0; i < quickTags.Count; i++)
@@ -704,7 +705,7 @@
                         </button>
                         @if (!string.IsNullOrEmpty(quick.Key))
                         {
-                            <button type="button" class="btn btn-sm btn-outline-secondary" title="No key (button only)" @onclick="() => quick.Key = string.Empty">✕</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" title="Clear the key" @onclick="() => quick.Key = string.Empty">✕</button>
                         }
                     </div>
                     <div class="col-4 col-sm-2">
