@@ -1,0 +1,189 @@
+@* A comma-separated tag box with Hydrus autocomplete for the tag under the cursor:
+   type part of a tag and matching tags appear with their counts. ↓/↑ pick one,
+   Enter or Tab (or a click) puts it in place of what you typed. *@
+@inject IJSRuntime JS
+@implements IDisposable
+
+<div class="tli flex-grow-1">
+    <input @ref="inputRef" class="@InputClass" placeholder="@Placeholder" value="@text" disabled="@Disabled"
+           autocomplete="off" spellcheck="false" data-open="@(suggestions.Count > 0 ? "1" : "0")"
+           @oninput="OnInput" @onkeydown="OnKeyDown" @onblur="Close" />
+    @if (suggestions.Count > 0)
+    {
+        <div class="tli-suggest">
+            @for (int i = 0; i < suggestions.Count; i++)
+            {
+                var suggestion = suggestions[i];
+                var index = i;
+                @* mousedown would blur the input (closing this list) before the click lands. *@
+                <button type="button" class="tli-item @(index == suggestIndex ? "active" : "")"
+                        @onmousedown:preventDefault="true" @onclick="() => AcceptAsync(suggestion.Key)">
+                    <span class="tli-tag">@suggestion.Key</span>
+                    <span class="tli-count">@suggestion.Value.ToString("N0")</span>
+                </button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public string? Placeholder { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string InputClass { get; set; } = "form-control form-control-sm font-monospace";
+
+    /// <summary>Tag service whose tags and counts are suggested; empty = all known tags.</summary>
+    [Parameter] public string? TagServiceKey { get; set; }
+
+    private ElementReference inputRef;
+    private string text = "";
+    private string? lastValue;
+
+    private List<KeyValuePair<string, int>> suggestions = new();
+    private int suggestIndex = -1;
+    private int tokenStart;
+    private int? pendingCaret;
+    private CancellationTokenSource? lookupCts;
+
+    protected override void OnParametersSet()
+    {
+        // Only take the parent's value when it changed from outside (a re-analysis, say),
+        // not when it's just echoing what was typed here.
+        if (Value != lastValue)
+        {
+            lastValue = Value;
+            text = Value ?? "";
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try { await JS.InvokeVoidAsync("nanakoTagInput.attach", inputRef); } catch { }
+        }
+
+        if (pendingCaret is int caret)
+        {
+            pendingCaret = null;
+            try { await JS.InvokeVoidAsync("nanakoTagInput.setCaret", inputRef, caret); } catch { }
+        }
+    }
+
+    private async Task OnInput(ChangeEventArgs e)
+    {
+        text = (string?)e.Value ?? "";
+        lastValue = text;
+        suggestIndex = -1;
+        await ValueChanged.InvokeAsync(text);
+
+        lookupCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        lookupCts = cts;
+
+        try
+        {
+            int caret = await JS.InvokeAsync<int>("nanakoTagInput.caret", inputRef);
+            (int start, int end) = TokenAt(text, caret);
+            string term = text[start..end].Trim();
+
+            if (term.Length < 2)
+            {
+                suggestions = new();
+                return;
+            }
+
+            // Debounce: one Hydrus lookup per pause in typing, not per keystroke.
+            await Task.Delay(180, cts.Token);
+
+            var found = await Hatate.App.hydrusApi.SearchTagsAsync(term, TagServiceKey ?? "");
+
+            if (!cts.IsCancellationRequested)
+            {
+                suggestions = found.Take(10).ToList();
+                tokenStart = start;
+                StateHasChanged();
+            }
+        }
+        catch (TaskCanceledException) { }
+        catch { }
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (suggestions.Count == 0)
+        {
+            return;
+        }
+
+        // nanako.js stops the browser's own handling of these keys while the list is open.
+        switch (e.Key)
+        {
+            case "ArrowDown":
+                suggestIndex = Math.Min(suggestIndex + 1, suggestions.Count - 1);
+                break;
+            case "ArrowUp":
+                suggestIndex = Math.Max(suggestIndex - 1, 0);
+                break;
+            case "Enter":
+                if (suggestIndex >= 0)
+                {
+                    await AcceptAsync(suggestions[suggestIndex].Key);
+                }
+                else
+                {
+                    Close();
+                }
+                break;
+            case "Tab":
+                await AcceptAsync(suggestions[Math.Max(suggestIndex, 0)].Key);
+                break;
+            case "Escape":
+                Close();
+                break;
+        }
+    }
+
+    /// <summary>Replace the tag being typed with the chosen one.</summary>
+    private async Task AcceptAsync(string tag)
+    {
+        int start = Math.Min(tokenStart, text.Length);
+        int comma = text.IndexOf(',', start);
+        int end = comma < 0 ? text.Length : comma;
+
+        string before = text[..start].TrimEnd();
+        string after = text[end..];
+        string head = (before.Length > 0 ? before + " " : "") + tag;
+
+        // At the end of the box, leave ", " ready for the next tag.
+        text = head + (after.Length == 0 ? ", " : after);
+        lastValue = text;
+        pendingCaret = head.Length + (after.Length == 0 ? 2 : 0);
+
+        Close();
+        await ValueChanged.InvokeAsync(text);
+    }
+
+    private void Close()
+    {
+        lookupCts?.Cancel();
+        suggestions = new();
+        suggestIndex = -1;
+    }
+
+    /// <summary>Bounds of the comma-separated entry containing the caret.</summary>
+    private static (int Start, int End) TokenAt(string value, int caret)
+    {
+        caret = Math.Clamp(caret, 0, value.Length);
+        int start = caret == 0 ? 0 : value.LastIndexOf(',', caret - 1) + 1;
+        int comma = value.IndexOf(',', caret);
+
+        return (start, comma < 0 ? value.Length : comma);
+    }
+
+    public void Dispose()
+    {
+        lookupCts?.Cancel();
+    }
+}

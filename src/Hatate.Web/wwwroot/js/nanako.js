@@ -273,3 +273,34 @@ window.nanakoSwipe = (function () {
         watch();
     }
 })();
+
+// Autocompleting tag boxes (TagListInput.razor). While the suggestion list is open
+// (data-open="1"), the arrow keys, Enter and Tab drive the list instead of moving the
+// caret, submitting or leaving the box; the component handles the keys themselves.
+window.nanakoTagInput = {
+    attach(el) {
+        if (!el || el._nanakoTagInput) {
+            return;
+        }
+
+        el._nanakoTagInput = true;
+        el.addEventListener("keydown", e => {
+            if (el.dataset.open === "1" && ["ArrowDown", "ArrowUp", "Enter", "Tab"].includes(e.key)) {
+                e.preventDefault();
+            }
+        });
+    },
+
+    caret(el) {
+        return el && typeof el.selectionStart === "number" ? el.selectionStart : (el?.value.length ?? 0);
+    },
+
+    setCaret(el, pos) {
+        if (!el) {
+            return;
+        }
+
+        el.focus();
+        el.setSelectionRange(pos, pos);
+    }
+};

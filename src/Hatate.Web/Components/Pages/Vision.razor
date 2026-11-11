@@ -316,8 +316,8 @@
                                 @if (item.HasResponse)
                                 {
                                     <div class="d-flex gap-2 align-items-center">
-                                        <input class="form-control form-control-sm font-monospace" placeholder="no TAGS: line found — type tags to send, comma-separated"
-                                               value="@item.TagsText" @onchange="@(e => { item.TagsText = (string?)e.Value ?? ""; item.TagsSent = false; })" />
+                                        <TagListInput Value="@item.TagsText" Placeholder="no TAGS: line found — type tags to send, comma-separated"
+                                                      ValueChanged="@(v => { item.TagsText = v; item.TagsSent = false; })" />
                                         <button class="btn btn-sm @(item.TagsSent ? "btn-success" : "btn-outline-success") flex-shrink-0"
                                                 @onclick="() => SendTags(item)" disabled="@(item.TagsSent || Vis.IsSendingAll || string.IsNullOrWhiteSpace(item.TagsText))">
                                             @(item.TagsSent ? "Sent ✓" : "Send tags")

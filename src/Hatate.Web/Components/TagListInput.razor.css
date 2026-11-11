@@ -1,0 +1,50 @@
+.tli {
+    position: relative;
+    min-width: 0;
+}
+
+.tli-suggest {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 100%;
+    z-index: 50;
+    max-height: 16rem;
+    overflow-y: auto;
+    border: 1px solid var(--hn-border);
+    border-radius: 0 0 0.4rem 0.4rem;
+    background: var(--hn-panel);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+}
+
+.tli-item {
+    display: flex;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.3rem 0.6rem;
+    border: none;
+    background: transparent;
+    color: var(--hn-text);
+    font-size: 0.82rem;
+    text-align: left;
+}
+
+.tli-item:hover,
+.tli-item.active {
+    background: var(--hn-accent-soft);
+}
+
+.tli-tag {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-family: var(--bs-font-monospace);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tli-count {
+    flex: 0 0 auto;
+    color: var(--hn-text-dim);
+    font-variant-numeric: tabular-nums;
+}
