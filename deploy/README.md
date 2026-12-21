@@ -58,8 +58,8 @@ You never need to, but the `Dockerfile` at the repo root works with a plain
 | `/models` | local AI tagging models | Each model is a folder (`info.json` + `model.onnx`/`.ort` + `selected_tags.csv`). Can be several GB — a dedicated share is a good idea. |
 
 The container listens on **8080** internally; the host port (default **5099**)
-is up to you. Environment variables `HATATE_CONFIG_DIR`, `HATATE_DATA_DIR`,
-`HATATE_MODELS_DIR` are baked to `/config`, `/data`, `/models` — no need to set
+is up to you. Environment variables `NANAKO_CONFIG_DIR`, `NANAKO_DATA_DIR`,
+`NANAKO_MODELS_DIR` are baked to `/config`, `/data`, `/models` — no need to set
 them.
 
 ## 4. First run
@@ -76,7 +76,8 @@ them.
 - **Existing installs (formerly "Hanate"):** your running container and its
   `/mnt/user/appdata/hanate/*` volumes keep working — just point the container
   at the new image name (`ghcr.io/empiresfinest/nanako:latest`) and keep your
-  existing volume mappings. No data migration needed.
+  existing volume mappings. Settings are converted on first start; the dashboard
+  then offers to rename the old status tags in Hydrus.
 - **No GPU required.** Inference runs on CPU (a few seconds per image) — fine for
   a not-found failover.
 - The AI tagger loads `.ort` and `.onnx` models in the Hydrui packaging, so the

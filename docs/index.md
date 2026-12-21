@@ -24,7 +24,7 @@ These pages are also built into the app — open **Help** in the sidebar, or cli
 1. A file arrives in your Hydrus **inbox** with no tags.
 2. The [monitor](monitor.md) — or you, on the [dashboard](dashboard.md) — looks it up on SauceNAO or IQDB.
 3. **Found:** booru tags and the source URL are written to your file, or a better copy is sent to Hydrus to download (see [Case 1 and Case 2](tags-and-services.md#case-1-and-case-2)).
-4. **Not found:** the file is tagged `hatate:not found`, and the [local AI tagger](ai-tagging.md) can add characters and series.
+4. **Not found:** the file is tagged `nanako:not found`, and the [local AI tagger](ai-tagging.md) can add characters and series.
 5. You work through the results in the [archive/delete filter](archive-delete.md) or explore them in [Browse](browse.md).
 
 ## Quick answers

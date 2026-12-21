@@ -11,7 +11,7 @@ Browse, AI Vision, the archive/delete filter and the Monitor switches are set on
 | API host | — | Your Hydrus client API address including the port, e.g. `http://192.168.1.20:45869`. See [Getting started](getting-started.md#connecting-to-hydrus) |
 | API access key | — | The key Hydrus generated for Nanako. **Test connection** checks it and loads the service lists |
 | Destination tag service | — | Where booru tags are written (Case 1) |
-| Status-tag service | same as destination | Where the `hatate:` status tags are written |
+| Status-tag service | same as destination | Where the `nanako:` status tags are written |
 | Associate the source URL with your file | off | On a Case 1 send, adds the matched booru URL to your file's known URLs |
 
 ## Search
@@ -44,15 +44,16 @@ Which boorus a match may come from, in order of preference — the top source wi
 
 | Setting | Default | |
 |---|---|---|
-| Which tags to keep | your manual tags, booru tags and Hatate tags | Search-engine tags are off by default |
+| Which tags to keep | your manual tags, booru tags and Nanako tags | Search-engine tags are off by default |
 | Add the rating tag | on | safe / questionable / explicit |
-| Add "found" tag | off (`hatate:found`) | |
-| Add "not found" tag | off (`hatate:not found`) | |
-| Add "tagged" tag | off (`hatate:tagged`) | |
-| Add "replaced" tag (Case 2) | on (`hatate:replaced`) | Stamped on your original file |
-| Remove the "processing" tag after sending | on (`hatate:processing`) | Applies to dashboard sends — the monitor always clears it. This tag is also the monitor's queue tag |
+| Add "found" tag | off (`nanako:found`) | |
+| Add "not found" tag | off (`nanako:not found`) | |
+| Add "tagged" tag | off (`nanako:tagged`) | |
+| Add "replaced" tag (Case 2) | on (`nanako:replaced`) | Stamped on your original file |
+| Remove the "processing" tag after sending | on (`nanako:processing`) | Applies to dashboard sends — the monitor always clears it. This tag is also the monitor's queue tag |
 | Tag whitelist | off | Keep only listed tags: `namespace:*`, `namespace:value` or a bare `value`, one per line. An enabled but empty whitelist keeps nothing |
 | Ignored tags | — | Exact tags dropped from every result |
+| Old status tags | — | Renames `hatate:` tags left on files in Hydrus. See [Upgrading](tags-and-services.md#upgrading-from-hatate-tags) |
 
 ## Automation
 

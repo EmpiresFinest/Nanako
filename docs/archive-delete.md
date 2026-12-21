@@ -96,7 +96,7 @@ Under **AI options** in the panel:
 
 ## Clearing status tags on archive
 
-*Remove `hatate:processing` and `hatate:not found` from files I archive* (in the **While filtering** card) clears those workflow tags from the files a commit archives — once you've triaged a file it has left the tagging queue, so its status tags are stale.
+*Remove `nanako:processing` and `nanako:not found` from files I archive* (in the **While filtering** card) clears those workflow tags from the files a commit archives — once you've triaged a file it has left the tagging queue, so its status tags are stale.
 
 It only touches archived files, only tags they actually carry, and only **local** tag services. The commit sheet tells you how many files it will affect.
 

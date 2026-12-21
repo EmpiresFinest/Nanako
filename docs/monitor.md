@@ -16,13 +16,13 @@ A good first run: enable the monitor while still in dry-run, press **Run now**, 
 
 ## How a pass works
 
-Each pass runs two independent stages that talk to each other through the **processing tag** (`hatate:processing` by default).
+Each pass runs two independent stages that talk to each other through the **processing tag** (`nanako:processing` by default).
 
 **Stage A — intake.** Inbox files with *no tags at all* (known URLs don't count) receive the processing tag. Videos can't be reverse-searched, so they go straight to not-found for the AI tagger instead.
 
 **Stage B — worker.** Every inbox file *carrying* the processing tag is searched and sent — Case 1 tags and URL, Case 2 URL only, or the not-found tag. It then gets its final status tag (found, not found or replaced) and the processing tag is removed.
 
-Because stage B looks for the tag instead of remembering files, nothing gets stranded. Files left in the queue by a crash, a restart or a rate-limited pass are picked up next time, and you can queue any file by hand by adding `hatate:processing` to it in Hydrus.
+Because stage B looks for the tag instead of remembering files, nothing gets stranded. Files left in the queue by a crash, a restart or a rate-limited pass are picked up next time, and you can queue any file by hand by adding `nanako:processing` to it in Hydrus.
 
 After the worker, each pass also reconciles [Case 2 duplicates](dashboard.md#case-2-duplicates) and, if enabled, runs the [AI not-found sweep](ai-tagging.md#the-not-found-sweep).
 

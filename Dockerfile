@@ -11,15 +11,15 @@ WORKDIR /src
 
 # Restore first (cached unless a .csproj changes). The Web project references
 # Core, so restoring Web pulls both.
-COPY src/Hatate.Core/Hatate.Core.csproj src/Hatate.Core/
-COPY src/Hatate.Web/Hatate.Web.csproj src/Hatate.Web/
-RUN dotnet restore src/Hatate.Web/Hatate.Web.csproj
+COPY src/Nanako.Core/Nanako.Core.csproj src/Nanako.Core/
+COPY src/Nanako.Web/Nanako.Web.csproj src/Nanako.Web/
+RUN dotnet restore src/Nanako.Web/Nanako.Web.csproj
 
 # Build + publish.
 COPY src/ src/
-# The in-app Help embeds docs/*.md at build time (see Hatate.Web.csproj).
+# The in-app Help embeds docs/*.md at build time (see Nanako.Web.csproj).
 COPY docs/ docs/
-RUN dotnet publish src/Hatate.Web/Hatate.Web.csproj \
+RUN dotnet publish src/Nanako.Web/Nanako.Web.csproj \
     -c Release -o /app/publish /p:UseAppHost=false
 
 # ---- runtime ----
@@ -36,12 +36,12 @@ COPY --from=build /app/publish ./
 
 # Persisted state — map these as volumes on Unraid. The app creates them on start
 # and reads/writes settings.json, whitelist/ignoreds, thumbnails, and AI models.
-ENV HATATE_CONFIG_DIR=/config \
-    HATATE_DATA_DIR=/data \
-    HATATE_MODELS_DIR=/models \
+ENV NANAKO_CONFIG_DIR=/config \
+    NANAKO_DATA_DIR=/data \
+    NANAKO_MODELS_DIR=/models \
     ASPNETCORE_URLS=http://+:8080
 
 VOLUME ["/config", "/data", "/models"]
 EXPOSE 8080
 
-ENTRYPOINT ["dotnet", "Hatate.Web.dll"]
+ENTRYPOINT ["dotnet", "Nanako.Web.dll"]

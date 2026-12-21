@@ -56,7 +56,7 @@ Granting every permission is the simplest option for a single-user setup.
 ### Optional Hydrus services
 
 - A **local tag service named `ai_tags`** — Nanako writes AI tagger and AI Vision tags there by default, away from your curated tags.
-- A separate tag service for status tags (for example *downloaded*), if you'd rather keep `hatate:` tags apart; pick it as the *Status-tag service*.
+- A separate tag service for status tags (for example *downloaded*), if you'd rather keep `nanako:` tags apart; pick it as the *Status-tag service*.
 
 ## A safe first run
 

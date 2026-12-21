@@ -6,9 +6,7 @@ A Dockerized, web-based reimagining of [hatate-iqdb-tagger](https://github.com/n
   <img src="assets/chibinanakofixcrop.png" alt="Nanako, the project mascot" width="220" />
 </p>
 
-> Note: the internal .NET namespace and project names (`Hatate.Core`, `Hatate.Web`) still carry the original name; only the product/repo is branded **Nanako** (formerly Hanate).
-
-It queries a [Hydrus](https://hydrusnetwork.github.io/hydrus/) instance for images (by tag, e.g. `hatate:processing`), looks them up on **SauceNAO** and **IQDB**, lets you review matches in the browser, and writes tags / source URLs back to Hydrus.
+It queries a [Hydrus](https://hydrusnetwork.github.io/hydrus/) instance for images (by tag, e.g. `nanako:processing`), looks them up on **SauceNAO** and **IQDB**, lets you review matches in the browser, and writes tags / source URLs back to Hydrus.
 
 ## Why this exists
 
@@ -18,8 +16,8 @@ The original is a Windows-only **WPF / .NET Framework 4.8** desktop app. This pr
 
 | Project | Purpose |
 |---|---|
-| `src/Hatate.Core` | Ported domain logic: models, Hydrus API client, SauceNAO/IQDB engines, booru parsers, the search/comparison orchestration. No UI dependencies. |
-| `src/Hatate.Web` | Blazor Server web app: the review UI, settings pages, background worker, and REST/SignalR surface. |
+| `src/Nanako.Core` | Ported domain logic: models, Hydrus API client, SauceNAO/IQDB engines, booru parsers, the search/comparison orchestration. No UI dependencies. |
+| `src/Nanako.Web` | Blazor Server web app: the review UI, settings pages, background worker, and REST/SignalR surface. |
 
 ## Build
 
@@ -27,7 +25,7 @@ Requires the **.NET 8 SDK**.
 
 ```sh
 dotnet build Nanako.sln
-dotnet run --project src/Hatate.Web
+dotnet run --project src/Nanako.Web
 ```
 
 ## Documentation

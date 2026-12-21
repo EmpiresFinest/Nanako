@@ -1,6 +1,6 @@
 # Tags and services
 
-Nanako writes to up to three kinds of tag service in Hydrus, and uses a few `hatate:` tags to track where each file is in the workflow. (The `hatate:` prefix comes from hatate-iqdb-tagger, the desktop app Nanako is based on, and is kept so existing libraries keep working.)
+Nanako writes to up to three kinds of tag service in Hydrus, and uses a few `nanako:` tags to track where each file is in the workflow.
 
 ## Tag services
 
@@ -17,7 +17,7 @@ Other tools choose their own service: AI Vision writes to the AI tag service unl
 When a search finds a match, Nanako compares the remote image with your copy using the "better image" rules (Settings → Search):
 
 - **Case 1 — your copy is as good or better.** The booru tags go onto your existing file and, with *Associate the source URL* on, the booru URL is added to its known URLs. Nothing is downloaded.
-- **Case 2 — the remote image is better.** Nanako sends only the URL to Hydrus, which downloads the better copy as a new file and tags it with its own downloader. Your original gets `hatate:replaced`, and the two can be flagged as potential duplicates so Hydrus's duplicate filter lets you keep the better one.
+- **Case 2 — the remote image is better.** Nanako sends only the URL to Hydrus, which downloads the better copy as a new file and tags it with its own downloader. Your original gets `nanako:replaced`, and the two can be flagged as potential duplicates so Hydrus's duplicate filter lets you keep the better one.
 
 A remote image counts as better only when it wins on at least one enabled rule (width, height, file size, preferred format) and loses on none. The file-size tolerance stops a marginally bigger re-encode from counting as better.
 
@@ -25,24 +25,33 @@ A remote image counts as better only when it wins on at least one enabled rule (
 
 | Tag | Added when | Removed when |
 |---|---|---|
-| `hatate:processing` | The monitor queues an untagged inbox file, or you add it by hand | The file reaches a final status — always by the monitor, and on dashboard sends when *Remove the "processing" tag after sending* is on |
-| `hatate:found` | A Case 1 match is sent (with *Add "found" tag* on) | — |
-| `hatate:not found` | No match was found (with *Add "not found" tag* on) | The local AI tagger identifies the file (with that option on) |
-| `hatate:replaced` | A Case 2 send replaces your original (on by default) | — |
-| `hatate:tagged` | Tags are sent to a file (with *Add "tagged" tag* on) | — |
+| `nanako:processing` | The monitor queues an untagged inbox file, or you add it by hand | The file reaches a final status — always by the monitor, and on dashboard sends when *Remove the "processing" tag after sending* is on |
+| `nanako:found` | A Case 1 match is sent (with *Add "found" tag* on) | — |
+| `nanako:not found` | No match was found (with *Add "not found" tag* on) | The local AI tagger identifies the file (with that option on) |
+| `nanako:replaced` | A Case 2 send replaces your original (on by default) | — |
+| `nanako:tagged` | Tags are sent to a file (with *Add "tagged" tag* on) | — |
 | `ai_tagged` | The AI tagger processes the file; AI Vision can add it too | — |
 
 Every one of these tag names can be changed under Settings → Tagging and Settings → AI tagging.
 
+### Upgrading from `hatate:` tags
+
+Before December 2026 these tags started with `hatate:`. When you first start a newer version:
+
+1. **Your settings are converted automatically** — tag names, saved searches and whitelists. The originals are kept next to them as `*.before-rename`.
+2. **Tags on files in Hydrus need one click.** The dashboard shows a notice: press **Check Hydrus**, then **Rename tags**. Each file keeps its tag in the same tag service, only the prefix changes. Until you do, files still tagged `hatate:processing` aren't picked up by the monitor.
+
+If something outside Nanako adds the old tag — a phone shortcut, an import folder, Hydrus Companion — change it there too. You can run the rename again at any time under Settings → Tagging → **Old status tags**.
+
 ## A file's typical journey
 
 1. It's imported into the inbox with no tags.
-2. The monitor adds `hatate:processing`.
+2. The monitor adds `nanako:processing`.
 3. It's searched:
-   - found → tags (and the URL) are written and it gets `hatate:found`, or for Case 2 the better copy is downloaded and the original gets `hatate:replaced`;
-   - not found → it gets `hatate:not found`.
-4. `hatate:processing` is removed.
-5. If it wasn't found, the AI sweep adds character and series tags to `ai_tags`, stamps `ai_tagged`, and can clear `hatate:not found`.
+   - found → tags (and the URL) are written and it gets `nanako:found`, or for Case 2 the better copy is downloaded and the original gets `nanako:replaced`;
+   - not found → it gets `nanako:not found`.
+4. `nanako:processing` is removed.
+5. If it wasn't found, the AI sweep adds character and series tags to `ai_tags`, stamps `ai_tagged`, and can clear `nanako:not found`.
 6. You archive or delete it in the [archive/delete filter](archive-delete.md).
 
 ## Local and repository services

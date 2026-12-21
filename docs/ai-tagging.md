@@ -22,7 +22,7 @@ A model is loaded into memory the first time it's used and unloaded again after 
 |---|---|---|
 | Write AI tags to | a service named `ai_tags` | Create a local tag service called *ai_tags* in Hydrus, or pick any other service |
 | Also add a marker tag | off (`ai_tagged`) | Stamps every AI-tagged file so they're easy to find |
-| Remove the not-found tag when the AI tagger successfully tags a file | off | Clears `hatate:not found` from files the model identified |
+| Remove the not-found tag when the AI tagger successfully tags a file | off | Clears `nanako:not found` from files the model identified |
 
 The not-found removal only happens when at least one real tag was written. If nothing the model predicts passes the whitelist, the file keeps its not-found tag. The tag is removed from every local tag service holding it, the same way the processing tag is cleared.
 
@@ -46,8 +46,8 @@ Still images are tagged from the full-resolution file; videos from Hydrus's thum
 Settings → AI tagging → **Automation**:
 
 - turn on **Enable AI tagging automation**, and
-- turn on **Auto-tag files carrying the "hatate:not found" tag**.
+- turn on **Auto-tag files carrying the "nanako:not found" tag**.
 
-With both on, every [monitor](monitor.md) pass also AI-tags files that have the not-found tag but not the marker tag, up to the monitor's batch size. Because it looks for the *tag*, it covers your existing backlog and anything you tag `hatate:not found` by hand in Hydrus — not just files that became not-found during that pass.
+With both on, every [monitor](monitor.md) pass also AI-tags files that have the not-found tag but not the marker tag, up to the monitor's batch size. Because it looks for the *tag*, it covers your existing backlog and anything you tag `nanako:not found` by hand in Hydrus — not just files that became not-found during that pass.
 
 Every swept file receives the marker tag (`ai_tagged`) even when the model finds nothing, so no file is processed twice. Rate-limited searches never trigger the sweep, since a booru match may still turn up later. The sweep follows the monitor's dry-run switch.

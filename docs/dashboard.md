@@ -15,7 +15,7 @@ Keep it on dry-run until the matches look right.
 
 | Field | Meaning |
 |---|---|
-| Tags (one per line) | The Hydrus search. Defaults to `hatate:processing`, the queue the monitor fills. Any tag or `system:` predicate works. |
+| Tags (one per line) | The Hydrus search. Defaults to `nanako:processing`, the queue the monitor fills. Any tag or `system:` predicate works. |
 | File service / Tag service | The search domain (shown when your Hydrus version supports it). |
 | Limit | Maximum number of files to load; `0` loads everything that matches. |
 | Inbox only / Archive only | Restrict the search to inbox or archived files. |
