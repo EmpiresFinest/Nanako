@@ -41,13 +41,10 @@ main {
         text-overflow: ellipsis;
     }
 
+/* Only a GitHub link: not worth a row of a phone's screen. */
 @media (max-width: 640.98px) {
     .top-row {
-        justify-content: space-between;
-    }
-
-    .top-row ::deep a, .top-row ::deep .btn-link {
-        margin-left: 0;
+        display: none;
     }
 }
 

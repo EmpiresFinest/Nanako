@@ -10,6 +10,12 @@
     <link rel="stylesheet" href="@($"app.css?v={Build}")" />
     <link rel="stylesheet" href="@($"Nanako.Web.styles.css?v={Build}")" />
     <link rel="icon" type="image/png" href="favicon.png" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="img/icon-180.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Nanako" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <HeadOutlet @rendermode="InteractiveServer" />
 </head>
 
@@ -28,6 +34,7 @@
     </div>
 
     <script src="@($"js/nanako.js?v={Build}")"></script>
+    <script src="@($"js/browse.js?v={Build}")"></script>
     <script src="_framework/blazor.web.js"></script>
 </body>
 

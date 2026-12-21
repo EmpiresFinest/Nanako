@@ -305,11 +305,18 @@ window.nanakoTagInput = {
         return el && typeof el.selectionStart === "number" ? el.selectionStart : (el?.value.length ?? 0);
     },
 
+    setText(el, text) {
+        if (el && el.value !== text) {
+            el.value = text;
+        }
+    },
+
     setCaret(el, pos) {
         if (!el) {
             return;
         }
 
+        pos = Math.min(pos, el.value.length);
         el.focus();
         el.setSelectionRange(pos, pos);
     }

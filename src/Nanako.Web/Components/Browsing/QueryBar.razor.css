@@ -1,0 +1,76 @@
+.qb-row {
+    display: flex;
+    gap: 0.4rem;
+    align-items: stretch;
+}
+
+.qb-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.45rem;
+}
+
+.qb-chip {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    max-width: 100%;
+    border: 1px solid rgba(124, 140, 248, 0.45);
+    border-radius: 1rem;
+    background: var(--hn-accent-soft);
+    font-size: 0.8rem;
+}
+
+.qb-chip.not {
+    border-color: rgba(255, 107, 107, 0.45);
+    background: rgba(255, 107, 107, 0.12);
+    color: #ffb3b3;
+}
+
+.qb-chip.system {
+    border-color: var(--hn-border);
+    background: var(--hn-panel-2);
+}
+
+.qb-chip button {
+    border: none;
+    background: transparent;
+    color: inherit;
+    padding: 0.2rem 0.3rem;
+}
+
+.qb-text {
+    padding-left: 0.65rem !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.qb-x {
+    padding-right: 0.6rem !important;
+    opacity: 0.6;
+}
+
+.qb-x:hover {
+    opacity: 1;
+}
+
+/* One line of chips that scrolls sideways, so the bar never grows over the images. */
+@media (max-width: 640.98px) {
+    .qb-chips {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+
+    .qb-chip {
+        max-width: 80vw;
+        font-size: 0.85rem;
+    }
+
+    .qb-chip button {
+        padding-top: 0.32rem;
+        padding-bottom: 0.32rem;
+    }
+}

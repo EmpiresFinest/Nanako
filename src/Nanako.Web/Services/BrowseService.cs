@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -140,6 +141,16 @@ namespace Nanako.Web.Services
 		}
 
 		private readonly List<BrowseItem> items = new List<BrowseItem>();
+
+		// Read by the /img/view endpoint on request threads, hence concurrent.
+		private readonly ConcurrentDictionary<string, BrowseItem> itemsById = new ConcurrentDictionary<string, BrowseItem>();
+
+		// Every id the search matched, and how many of them have been loaded so far.
+		private List<JToken> matchedIds = new List<JToken>();
+		private int loadedIds;
+
+		// Files sent to the trash from here: hidden from the grid, back again on undo.
+		private readonly HashSet<string> trashedHere = new HashSet<string>();
 		private List<BrowseGroup> groups = new List<BrowseGroup>();
 		private Dictionary<string, string> serviceNames = new Dictionary<string, string>();
 		private CancellationTokenSource searchCts;
@@ -148,16 +159,28 @@ namespace Nanako.Web.Services
 		public IReadOnlyList<BrowseGroup> Groups => this.groups;
 
 		public bool IsSearching { get; private set; }
-		public int TotalMatches { get; private set; }
-		public bool Truncated { get; private set; }
 		public int LoadedCount { get; private set; }
+
+		/// <summary>Files the search matched, minus those trashed since.</summary>
+		public int TotalMatches => this.matchedIds.Count - this.trashedHere.Count;
+
+		/// <summary>Matches beyond the ones loaded so far (see <see cref="LoadMoreAsync"/>).</summary>
+		public int NotLoaded => this.matchedIds.Count - this.loadedIds;
 		public string LastError { get; private set; }
 
 		// Selection is by file id, so it survives regrouping.
 		public HashSet<string> Selected { get; } = new HashSet<string>();
 
-		// Grid paging over GROUPS (a stack takes one cell).
-		public int CurrentPage { get; private set; } = 1;
+		// Endless scrolling: how many cells are on the page (a stack takes one cell).
+		private int shownCount;
+		public IEnumerable<BrowseGroup> ShownGroups => this.groups.Take(this.shownCount);
+		public bool HasMoreToShow => this.shownCount < this.groups.Count;
+
+		/// <summary>The files moved to the trash by the last delete, for undo.</summary>
+		public IReadOnlyList<BrowseItem> LastTrashed { get; private set; } = Array.Empty<BrowseItem>();
+
+		// What the viewer was stepping through before that delete, to go back to on undo.
+		private List<BrowseItem> viewerBeforeTrash;
 
 		// Lightbox state: the sequence being viewed and the position within it.
 		public List<BrowseItem> ViewerList { get; private set; }
@@ -181,18 +204,22 @@ namespace Nanako.Web.Services
 		private static readonly TimeSpan KeepResultsFor = TimeSpan.FromMinutes(30);
 		private DateTime lastActivityUtc = DateTime.MinValue;
 
-		/// <summary>Called when the page opens: run the default query unless recent results are up.</summary>
-		public async Task OpenAsync()
+		/// <summary>
+		/// Called when the page opens: start the default query unless recent results are up.
+		/// True when it did.
+		/// </summary>
+		public bool Open()
 		{
 			string query = Options.Default.BrowseDefaultQuery;
 			bool isRecent = this.items.Count > 0 && DateTime.UtcNow - this.lastActivityUtc < KeepResultsFor;
 
 			if (query == null || this.IsSearching || isRecent) {
-				return;
+				return false;
 			}
 
 			Options.Default.BrowseQuery = query;
-			await this.SearchAsync();
+			_ = this.SearchAsync();
+			return true;
 		}
 
 		/*
@@ -226,13 +253,16 @@ namespace Nanako.Web.Services
 		{
 			this.IsSearching = true;
 			this.LastError = null;
-			this.TotalMatches = 0;
-			this.Truncated = false;
 			this.LoadedCount = 0;
+			this.matchedIds = new List<JToken>();
+			this.loadedIds = 0;
+			this.trashedHere.Clear();
+			this.LastTrashed = Array.Empty<BrowseItem>();
 			this.items.Clear();
-			this.groups.Clear();
+			this.itemsById.Clear();
+			this.groups = new List<BrowseGroup>();
 			this.Selected.Clear();
-			this.CurrentPage = 1;
+			this.shownCount = StepSize;
 			this.CloseViewer();
 			this.searchCts = new CancellationTokenSource();
 			CancellationToken ct = this.searchCts.Token;
@@ -254,50 +284,78 @@ namespace Nanako.Web.Services
 					return;
 				}
 
-				this.TotalMatches = ids.Count;
-
-				int max = Math.Max(1, Options.Default.BrowseMaxResults);
-
-				if (ids.Count > max) {
-					ids = new JArray(ids.Take(max));
-					this.Truncated = true;
-				}
+				this.matchedIds = ids.ToList();
 
 				if (ids.Count == 0) {
 					return;
 				}
 
 				await this.LoadServiceNamesAsync();
-
-				// Load metadata in visible-progress chunks, preserving id (= sort) order.
-				for (int offset = 0; offset < ids.Count; offset += METADATA_CHUNK) {
-					if (ct.IsCancellationRequested) {
-						this.Truncated = true;
-						break;
-					}
-
-					JArray chunk = new JArray(ids.Skip(offset).Take(METADATA_CHUNK));
-					JArray metas = await App.hydrusApi.GetFilesMetadata(chunk);
-
-					if (metas == null) {
-						this.LastError = App.hydrusApi.LastErrorMessage ?? "Hydrus metadata lookup failed.";
-						break;
-					}
-
-					foreach (JToken token in metas) {
-						if (token is JObject o) {
-							this.items.Add(this.ParseItem(o));
-						}
-					}
-
-					this.LoadedCount = this.items.Count;
-					this.RebuildGroups();
-					this.Notify();
-				}
+				await this.LoadNextAsync(ct);
 			} finally {
 				this.IsSearching = false;
 				this.searchCts.Dispose();
 				this.searchCts = null;
+				this.RebuildGroups();
+				this.Notify();
+			}
+		}
+
+		/// <summary>Load the next batch of a search that matched more than one batch.</summary>
+		public async Task LoadMoreAsync()
+		{
+			if (this.IsSearching || this.NotLoaded <= 0) {
+				return;
+			}
+
+			this.IsSearching = true;
+			this.LastError = null;
+			this.searchCts = new CancellationTokenSource();
+			this.Notify();
+
+			try {
+				await this.LoadNextAsync(this.searchCts.Token);
+			} finally {
+				this.IsSearching = false;
+				this.searchCts.Dispose();
+				this.searchCts = null;
+				this.Notify();
+			}
+
+			// A new search was asked for meanwhile.
+			if (this.searchAgain) {
+				await this.SearchAsync();
+			}
+		}
+
+		/// <summary>
+		/// Load metadata for the next BrowseMaxResults matches in visible-progress chunks,
+		/// preserving id (= sort) order.
+		/// </summary>
+		private async Task LoadNextAsync(CancellationToken ct)
+		{
+			int end = Math.Min(this.matchedIds.Count, this.loadedIds + Math.Max(1, Options.Default.BrowseMaxResults));
+
+			while (this.loadedIds < end && !ct.IsCancellationRequested) {
+				var chunk = new JArray(this.matchedIds.Skip(this.loadedIds).Take(Math.Min(METADATA_CHUNK, end - this.loadedIds)));
+				int size = chunk.Count;
+				JArray metas = await App.hydrusApi.GetFilesMetadata(chunk);
+
+				if (metas == null) {
+					this.LastError = App.hydrusApi.LastErrorMessage ?? "Hydrus metadata lookup failed.";
+					break;
+				}
+
+				foreach (JToken token in metas) {
+					if (token is JObject o) {
+						BrowseItem item = this.ParseItem(o);
+						this.items.Add(item);
+						this.itemsById[item.FileId] = item;
+					}
+				}
+
+				this.loadedIds += size;
+				this.LoadedCount = this.items.Count;
 				this.RebuildGroups();
 				this.Notify();
 			}
@@ -363,13 +421,9 @@ namespace Nanako.Web.Services
 		/// </summary>
 		public void RebuildGroups()
 		{
-			this.groups = BuildGroups(this.items, Options.Default.BrowseGroupNamespace);
-
-			int pageCount = this.PageCount;
-
-			if (this.CurrentPage > pageCount) {
-				this.CurrentPage = Math.Max(1, pageCount);
-			}
+			this.groups = BuildGroups(
+				this.items.Where(i => !this.trashedHere.Contains(i.FileId)),
+				Options.Default.BrowseGroupNamespace);
 		}
 
 		/// <summary>
@@ -466,17 +520,36 @@ namespace Nanako.Web.Services
 			return result;
 		}
 
-		public int PageSize => Math.Max(10, Options.Default.BrowsePageSize);
+		private static int StepSize => Math.Max(30, Options.Default.BrowsePageSize);
 
-		public int PageCount => Math.Max(1, (this.groups.Count + this.PageSize - 1) / this.PageSize);
-
-		public IEnumerable<BrowseGroup> PageGroups =>
-			this.groups.Skip((this.CurrentPage - 1) * this.PageSize).Take(this.PageSize);
-
-		public void GoToPage(int page)
+		/// <summary>Put the next step of cells on the page.</summary>
+		public void ShowMore()
 		{
-			this.CurrentPage = Math.Min(Math.Max(1, page), this.PageCount);
-			this.Notify();
+			if (this.HasMoreToShow) {
+				this.shownCount += StepSize;
+				this.Notify();
+			}
+		}
+
+		/// <summary>
+		/// The cell holding a file, made sure to be on the page (the viewer can run far past
+		/// the cells scrolled to so far). Null when the file is gone.
+		/// </summary>
+		public BrowseGroup Reveal(string fileId)
+		{
+			int index = this.groups.FindIndex(g => g.Files.Any(f => f.FileId == fileId));
+
+			if (index < 0) {
+				return null;
+			}
+
+			this.shownCount = Math.Max(this.shownCount, index + StepSize / 2);
+			return this.groups[index];
+		}
+
+		public BrowseItem FindItem(string fileId)
+		{
+			return fileId != null && this.itemsById.TryGetValue(fileId, out BrowseItem item) ? item : null;
 		}
 
 		/*
@@ -494,17 +567,18 @@ namespace Nanako.Web.Services
 			this.Notify();
 		}
 
-		/// <summary>Select every file on the current grid page (stacks select all their files).</summary>
-		public void SelectPage()
+		/// <summary>Select every loaded file.</summary>
+		public void SelectAll()
 		{
-			foreach (BrowseGroup group in this.PageGroups) {
-				foreach (BrowseItem item in group.Files) {
-					this.Selected.Add(item.FileId);
-				}
+			foreach (BrowseItem item in this.groups.SelectMany(g => g.Files)) {
+				this.Selected.Add(item.FileId);
 			}
 
 			this.Notify();
 		}
+
+		public List<BrowseItem> SelectedItems() =>
+			this.groups.SelectMany(g => g.Files).Where(f => this.Selected.Contains(f.FileId)).ToList();
 
 		public void ClearSelection()
 		{
@@ -559,13 +633,13 @@ namespace Nanako.Web.Services
 			this.Notify();
 		}
 
-		public void ViewerMove(int delta)
+		public void ViewerGoTo(int index)
 		{
 			if (this.ViewerList == null || this.ViewerList.Count == 0) {
 				return;
 			}
 
-			this.ViewerIndex = Math.Min(Math.Max(0, this.ViewerIndex + delta), this.ViewerList.Count - 1);
+			this.ViewerIndex = Math.Min(Math.Max(0, index), this.ViewerList.Count - 1);
 			this.Notify();
 		}
 
@@ -601,6 +675,135 @@ namespace Nanako.Web.Services
 
 			this.Notify();
 			return ok;
+		}
+
+		/// <summary>Archive many files, or put them back in the inbox.</summary>
+		public async Task<bool> SetArchivedAsync(IEnumerable<BrowseItem> targets, bool archived)
+		{
+			var changing = targets.Where(f => f.IsInbox == archived).ToList();
+
+			if (changing.Count == 0) {
+				return true;
+			}
+
+			var hashes = changing.Select(f => f.Hash);
+			bool ok = archived
+				? await App.hydrusApi.ArchiveFilesAsync(hashes)
+				: await App.hydrusApi.UnarchiveFilesAsync(hashes);
+
+			if (ok) {
+				foreach (BrowseItem item in changing) {
+					item.IsInbox = !archived;
+				}
+
+				this.LastError = null;
+				this.Notify();
+			} else {
+				this.LastError = App.hydrusApi.LastErrorMessage ?? "Hydrus refused — the API key may lack the 'import and delete files' permission.";
+				await this.RefreshItemsAsync(changing);
+			}
+
+			return ok;
+		}
+
+		/// <summary>
+		/// Move files to the Hydrus trash and take them off the page. Files already in the
+		/// trash are skipped: deleting those again would be permanent.
+		/// </summary>
+		public async Task<bool> TrashAsync(IEnumerable<BrowseItem> targets)
+		{
+			var files = targets.Where(f => !f.IsTrashed).ToList();
+
+			if (files.Count == 0) {
+				return true;
+			}
+
+			bool ok = await App.hydrusApi.DeleteFilesAsync(files.Select(f => f.Hash), "Deleted in Nanako's browser");
+
+			if (ok) {
+				this.LastError = null;
+				files.ForEach(f => f.IsTrashed = true);
+			} else {
+				// Some batches may have gone through; ask Hydrus which.
+				string error = App.hydrusApi.LastErrorMessage;
+				await this.RefreshItemsAsync(files);
+				files.RemoveAll(f => !f.IsTrashed);
+				this.LastError = "Not everything could be deleted — the API key may lack the 'import and delete files' permission. " + error;
+			}
+
+			foreach (BrowseItem item in files) {
+				this.trashedHere.Add(item.FileId);
+				this.Selected.Remove(item.FileId);
+			}
+
+			this.LastTrashed = files;
+			this.RebuildGroups();
+
+			// The viewer moves on to the file that takes the deleted one's place.
+			this.viewerBeforeTrash = this.ViewerList;
+
+			if (this.ViewerList != null) {
+				this.ViewerList = this.ViewerList.Where(f => !this.trashedHere.Contains(f.FileId)).ToList();
+
+				if (this.ViewerList.Count == 0) {
+					this.CloseViewer();
+				} else {
+					this.ViewerIndex = Math.Min(this.ViewerIndex, this.ViewerList.Count - 1);
+				}
+			}
+
+			this.Notify();
+			return ok;
+		}
+
+		/// <summary>Bring files back from the trash.</summary>
+		public async Task<bool> RestoreAsync(IEnumerable<BrowseItem> targets)
+		{
+			var files = targets.Where(f => f.IsTrashed).ToList();
+
+			if (files.Count == 0) {
+				return true;
+			}
+
+			if (!await App.hydrusApi.UndeleteFilesAsync(files.Select(f => f.Hash))) {
+				this.LastError = App.hydrusApi.LastErrorMessage ?? "Hydrus could not restore the files.";
+				this.Notify();
+				return false;
+			}
+
+			foreach (BrowseItem item in files) {
+				item.IsTrashed = false;
+				this.trashedHere.Remove(item.FileId);
+			}
+
+			this.LastError = null;
+			this.RebuildGroups();
+			this.Notify();
+			return true;
+		}
+
+		public async Task UndoTrashAsync()
+		{
+			IReadOnlyList<BrowseItem> files = this.LastTrashed;
+
+			if (!await this.RestoreAsync(files)) {
+				return;
+			}
+
+			// Still in the viewer: show the file that came back.
+			if (this.ViewerList != null && this.viewerBeforeTrash != null && files.Count > 0) {
+				this.ViewerList = this.viewerBeforeTrash.Where(f => !this.trashedHere.Contains(f.FileId)).ToList();
+				this.ViewerIndex = Math.Max(0, this.ViewerList.IndexOf(files[0]));
+			}
+
+			this.DismissUndo();
+		}
+
+		public void DismissUndo()
+		{
+			this.LastTrashed = Array.Empty<BrowseItem>();
+			this.viewerBeforeTrash = null;
+			this.Notify();
 		}
 
 		/*

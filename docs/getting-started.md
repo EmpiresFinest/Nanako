@@ -48,7 +48,7 @@ The container listens on port 8080; the host port (5099 above) is up to you. Nan
 | Search for and fetch files | Everything: searches, thumbnails, viewing files |
 | Edit file tags | Writing or removing any tags — dashboard, monitor, AI tagging, AI Vision, Browse, hyshare |
 | Import and edit URLs | Associating source URLs, and Case 2 sends |
-| Import and delete files | Archiving in Browse and the archive/delete filter |
+| Import and delete files | Archiving and deleting in Browse and the archive/delete filter |
 | Manage file relationships | Flagging Case 2 duplicates |
 
 Granting every permission is the simplest option for a single-user setup.

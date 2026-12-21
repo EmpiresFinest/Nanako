@@ -10,14 +10,14 @@
     @if (Rows > 1)
     {
         <textarea @ref="inputRef" id="@Id" rows="@Rows" class="@InputClass" placeholder="@Placeholder" value="@text" disabled="@Disabled"
-                  autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="@(OnSubmit.HasDelegate ? "search" : null)"
+                  autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="@(OnSubmit.HasDelegate ? EnterHint : null)"
                   data-open="@(suggestions.Count > 0 ? "1" : "0")" data-picked="@(suggestIndex >= 0 ? "1" : "0")" data-submit="@(OnSubmit.HasDelegate ? "1" : "0")"
                   @oninput="OnInput" @onkeydown="OnKeyDown" @onblur="Close"></textarea>
     }
     else
     {
         <input @ref="inputRef" id="@Id" class="@InputClass" placeholder="@Placeholder" value="@text" disabled="@Disabled"
-               autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="@(OnSubmit.HasDelegate ? "search" : null)"
+               autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="@(OnSubmit.HasDelegate ? EnterHint : null)"
                data-open="@(suggestions.Count > 0 ? "1" : "0")" data-picked="@(suggestIndex >= 0 ? "1" : "0")" data-submit="@(OnSubmit.HasDelegate ? "1" : "0")"
                @oninput="OnInput" @onkeydown="OnKeyDown" @onblur="Close" />
     }
@@ -46,6 +46,12 @@
     [Parameter] public string? Value { get; set; }
     [Parameter] public EventCallback<string> ValueChanged { get; set; }
     [Parameter] public EventCallback OnSubmit { get; set; }
+
+    /// <summary>What the Enter key is called on a phone keyboard: search, done, send…</summary>
+    [Parameter] public string EnterHint { get; set; } = "search";
+
+    /// <summary>Backspace was pressed with nothing left to delete.</summary>
+    [Parameter] public EventCallback OnEmptyBackspace { get; set; }
     [Parameter] public string? Id { get; set; }
     [Parameter] public string? Placeholder { get; set; }
     [Parameter] public int Rows { get; set; } = 1;
@@ -67,6 +73,7 @@
     private int suggestIndex = -1;
     private int tokenStart;
     private int? pendingCaret;
+    private bool pushText;
     private CancellationTokenSource? lookupCts;
 
     protected override void OnParametersSet()
@@ -77,6 +84,7 @@
         {
             lastValue = Value;
             text = Value ?? "";
+            pushText = true;
         }
     }
 
@@ -85,6 +93,14 @@
         if (firstRender)
         {
             try { await JS.InvokeVoidAsync("nanakoTagInput.attach", inputRef); } catch { }
+        }
+
+        // The parent swapped the text. Blazor only updates the box when its own idea of the
+        // value changed, which misses text the user typed since; set it outright.
+        if (pushText)
+        {
+            pushText = false;
+            try { await JS.InvokeVoidAsync("nanakoTagInput.setText", inputRef, text); } catch { }
         }
 
         if (pendingCaret is int caret)
@@ -153,6 +169,12 @@
             return;
         }
 
+        if (e.Key == "Backspace" && text.Length == 0)
+        {
+            await OnEmptyBackspace.InvokeAsync();
+            return;
+        }
+
         if (suggestions.Count == 0)
         {
             return;
@@ -195,6 +217,14 @@
 
         Close();
         await ValueChanged.InvokeAsync(text);
+    }
+
+    /// <summary>Focus the box with the caret at the end, once its text is up to date.</summary>
+    public Task FocusEndAsync()
+    {
+        pendingCaret = int.MaxValue;
+        StateHasChanged();
+        return Task.CompletedTask;
     }
 
     private void Close()

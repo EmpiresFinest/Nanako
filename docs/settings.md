@@ -100,6 +100,6 @@ Used by [Browse](browse.md#sharing-with-hyshare).
 | Page | Saved automatically |
 |---|---|
 | [Monitor](monitor.md) | Enable, dry-run, tag only |
-| [Browse](browse.md) | Query, services, sort, max results, group namespace, tag-editor service |
+| [Browse](browse.md) | Query, saved searches, services, sort, load size, group namespace, tag-editor service |
 | [Archive/delete](archive-delete.md) | Query, file service, sort, max files, grouping, preview size |
 | [AI Vision](ai-vision.md) | Server, key, model, prompts and templates, generation options, services, query |

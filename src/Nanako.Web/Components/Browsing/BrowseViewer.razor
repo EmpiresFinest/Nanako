@@ -1,0 +1,206 @@
+@* Full-screen viewer for Browse. Swiping, zooming, the keyboard and the info panel are
+   handled in js/browse.js so they follow the finger without a server round trip; the
+   server only learns which file is on screen. *@
+@using Opt = Nanako.Properties.Settings
+@using BrowseItem = Nanako.Web.Services.BrowseService.BrowseItem
+@inject BrowseService Br
+@inject IJSRuntime JS
+@implements IDisposable
+
+@if (Br.ViewerItem is { } cur)
+{
+    <div class="bv" @ref="root">
+        <div class="bv-stage">
+            <div class="bv-track">
+                @for (int i = Math.Max(0, Br.ViewerIndex - 2); i <= Math.Min(Br.ViewerList!.Count - 1, Br.ViewerIndex + 2); i++)
+                {
+                    var index = i;
+                    var item = Br.ViewerList[i];
+
+                    @* The thumbnail, already loaded by the grid, shows until the image arrives. *@
+                    <div class="bv-slide" @key="item.FileId" data-i="@index" style="left:@(index * 100)%; background-image:url('img/browse/@item.FileId')">
+                        @if (item.IsVideo)
+                        {
+                            if (index == Br.ViewerIndex)
+                            {
+                                <video class="bv-media" src="@($"file/browse/{item.FileId}")" controls loop playsinline preload="auto"></video>
+                            }
+                            else
+                            {
+                                <span class="bv-play">▶</span>
+                            }
+                        }
+                        else
+                        {
+                            <img class="bv-media" src="@($"file/browse/{item.FileId}")" srcset="@Sources(item)" sizes="100vw"
+                                 alt="file @item.FileId" draggable="false" />
+                        }
+                    </div>
+                }
+            </div>
+
+            <button type="button" class="bv-nav prev" data-act="prev" aria-label="Previous" disabled="@(Br.ViewerIndex <= 0)">‹</button>
+            <button type="button" class="bv-nav next" data-act="next" aria-label="Next" disabled="@(Br.ViewerIndex >= Br.ViewerList!.Count - 1)">›</button>
+
+            <div class="bv-top">
+                <button type="button" class="bv-btn" data-act="close" aria-label="Close">✕</button>
+                <span class="bv-count">@(Br.ViewerIndex + 1) / @Br.ViewerList!.Count</span>
+                @if (cur.IsInbox)
+                {
+                    <span class="badge bg-warning text-dark">inbox</span>
+                }
+                @if (cur.IsTrashed)
+                {
+                    <span class="badge bg-danger">trash</span>
+                }
+                <button type="button" class="bv-btn ms-auto" data-act="fullscreen" aria-label="Full screen" title="Full screen (F)">⛶</button>
+                <button type="button" class="bv-btn" data-act="info" aria-label="Info" title="Info (I)">ⓘ</button>
+            </div>
+
+            <div class="bv-bar">@Actions(cur)</div>
+
+            @if (Flash != null)
+            {
+                <div class="bv-flash">@Flash</div>
+            }
+            @if (Br.LastError != null)
+            {
+                <div class="bv-flash error">@Br.LastError</div>
+            }
+        </div>
+
+        <aside class="bv-info">
+            <button type="button" class="bv-grip" data-act="info" aria-label="Close info"></button>
+            <div class="small">
+                @cur.Width×@cur.Height · @cur.PrettySize · <span class="font-monospace">@cur.Mime</span>@(cur.PrettyDuration != null ? $" · {cur.PrettyDuration}" : "")@(cur.HasAudio ? " · 🔊" : "")
+            </div>
+            <div class="small text-secondary mb-2">imported @FormatTime(cur.TimeImported) · modified @FormatTime(cur.TimeModified)</div>
+
+            <div class="bv-info-actions">@Actions(cur)</div>
+            <a class="small" href="@($"file/browse/{cur.FileId}")" target="_blank" rel="noopener">Open original ↗</a>
+
+            @foreach (var svc in cur.TagsByService)
+            {
+                <div class="bv-head">@svc.Key</div>
+                <div class="d-flex flex-wrap gap-1">
+                    @foreach (var tag in svc.Value)
+                    {
+                        var t = tag;
+                        <button type="button" class="bv-tag" title="Add to the search" @onclick="() => OnTag.InvokeAsync(t)">@t</button>
+                    }
+                </div>
+            }
+
+            @if (cur.KnownUrls.Count > 0)
+            {
+                <div class="bv-head">Known URLs</div>
+                @foreach (var url in cur.KnownUrls)
+                {
+                    <div class="small bv-url"><a href="@url" target="_blank" rel="noreferrer">@url</a></div>
+                }
+            }
+        </aside>
+    </div>
+}
+
+@code {
+    /// <summary>A tag in the info panel was tapped.</summary>
+    [Parameter] public EventCallback<string> OnTag { get; set; }
+    [Parameter] public EventCallback<BrowseItem> OnEditTags { get; set; }
+    [Parameter] public EventCallback<string> OnCopyLink { get; set; }
+
+    /// <summary>The viewer closed; carries the file that was on screen.</summary>
+    [Parameter] public EventCallback<string> OnClosed { get; set; }
+
+    /// <summary>A short message to show over the image, e.g. "Copied".</summary>
+    [Parameter] public string? Flash { get; set; }
+
+    private ElementReference root;
+    private DotNetObjectReference<BrowseViewer>? self;
+    private bool isOpen;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (Br.ViewerItem is not null)
+            {
+                isOpen = true;
+                self ??= DotNetObjectReference.Create(this);
+                await JS.InvokeVoidAsync("nanakoViewer.sync", root, self, Br.ViewerIndex, Br.ViewerList!.Count);
+            }
+            else if (isOpen)
+            {
+                isOpen = false;
+                await JS.InvokeVoidAsync("nanakoViewer.closed");
+            }
+        }
+        catch (JSDisconnectedException) { }
+        catch (TaskCanceledException) { }
+    }
+
+    [JSInvokable]
+    public void ShowIndex(int index) => Br.ViewerGoTo(index);
+
+    [JSInvokable]
+    public async Task Close()
+    {
+        string? last = Br.ViewerItem?.FileId;
+        Br.CloseViewer();
+
+        if (last is not null)
+        {
+            await OnClosed.InvokeAsync(last);
+        }
+    }
+
+    /// <summary>
+    /// Offer big stills in a phone-sized version too, and let the browser choose by screen.
+    /// Zooming in switches to the original.
+    /// </summary>
+    private static string? Sources(BrowseItem item)
+    {
+        int edge = Opt.Default.FilterPreviewMaxEdge;
+        int longest = Math.Max(item.Width, item.Height);
+
+        if (edge <= 0 || longest <= edge || !FilterService.CanPreview(item))
+        {
+            return null;
+        }
+
+        int width = Math.Max(1, (int)((long)item.Width * edge / longest));
+        return $"img/view/{item.FileId} {width}w, file/browse/{item.FileId} {item.Width}w";
+    }
+
+    // Shown twice: under the thumb on a phone, in the side panel on a wide screen.
+    private RenderFragment Actions(BrowseItem item) => @<text>
+        @if (item.IsTrashed)
+        {
+            <button type="button" class="bv-action" @onclick="() => Br.RestoreAsync(new[] { item })"><b>↶</b>Restore</button>
+        }
+        else
+        {
+            @if (item.IsInbox)
+            {
+                <button type="button" class="bv-action archive" @onclick="() => Br.SetArchivedAsync(new[] { item }, true)"><b>✓</b>Archive</button>
+            }
+            else
+            {
+                <button type="button" class="bv-action" @onclick="() => Br.SetArchivedAsync(new[] { item }, false)"><b>↩</b>To inbox</button>
+            }
+            <button type="button" class="bv-action" @onclick="() => OnEditTags.InvokeAsync(item)"><b>🏷</b>Tags</button>
+            @if (BrowseService.HyshareViewUrl(item) is { } link)
+            {
+                <button type="button" class="bv-action" @onclick="() => OnCopyLink.InvokeAsync(link)"><b>🔗</b>Copy link</button>
+            }
+            <button type="button" class="bv-action delete" @onclick="() => Br.TrashAsync(new[] { item })"><b>🗑</b>Delete</button>
+        }
+    </text>;
+
+    private static string FormatTime(long? unixSeconds) =>
+        unixSeconds is long s
+            ? DateTimeOffset.FromUnixTimeSeconds(s).ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+            : "—";
+
+    public void Dispose() => self?.Dispose();
+}

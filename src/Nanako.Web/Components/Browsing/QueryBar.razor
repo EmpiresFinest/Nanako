@@ -1,0 +1,155 @@
+@* The search box: finished tags are chips, the one being typed sits in the input.
+   Tap a chip to edit it, ✕ to drop it. The query itself stays plain comma-separated
+   text, so it can be saved, shared and edited anywhere else. *@
+
+<div class="qb">
+    <div class="qb-row">
+        <TagListInput @ref="inputRef" Id="br-query" IsQuery="true" Predicates="Predicates" TagServiceKey="@TagServiceKey"
+                      InputClass="form-control font-monospace" Placeholder="@(chips.Count == 0 ? "Search tags…" : "Add a tag…")"
+                      Value="@draft" ValueChanged="OnDraft" OnSubmit="Submit" OnEmptyBackspace="EditLast" />
+        @ChildContent
+    </div>
+    @if (chips.Count > 0)
+    {
+        <div class="qb-chips">
+            @foreach (var c in chips)
+            {
+                var chip = c;
+                <span class="qb-chip @Kind(chip)" @key="chip">
+                    <button type="button" class="qb-text" title="Edit" @onclick="() => EditAsync(chip)">@chip</button>
+                    <button type="button" class="qb-x" title="Remove" aria-label="Remove @chip" @onclick="() => RemoveAsync(chip)">✕</button>
+                </span>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string? Query { get; set; }
+    [Parameter] public EventCallback<string> QueryChanged { get; set; }
+
+    /// <summary>Search now. The query is up to date by the time this is raised.</summary>
+    [Parameter] public EventCallback OnSearch { get; set; }
+    [Parameter] public IReadOnlyList<string> Predicates { get; set; } = Array.Empty<string>();
+    [Parameter] public string? TagServiceKey { get; set; }
+
+    /// <summary>Buttons shown beside the input.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private TagListInput? inputRef;
+    private List<string> chips = new();
+    private string draft = "";
+    private string? lastQuery;
+
+    protected override void OnParametersSet()
+    {
+        // Follow the query when something else changed it: a saved search, a tag tapped in
+        // the viewer, another device.
+        if (Query != lastQuery)
+        {
+            lastQuery = Query;
+            chips = Split(Query);
+            draft = "";
+        }
+    }
+
+    /// <summary>Take in whatever is still being typed, so the query is complete.</summary>
+    public async Task CommitDraftAsync()
+    {
+        if (draft.Trim().Length > 0)
+        {
+            Add(Split(draft));
+            draft = "";
+            await PublishAsync();
+        }
+    }
+
+    private async Task OnDraft(string value)
+    {
+        int separator = value.LastIndexOfAny(new[] { ',', '\n' });
+
+        if (separator < 0)
+        {
+            draft = value;
+            return;
+        }
+
+        // Everything before the last separator is finished; the rest is still being typed.
+        draft = value[(separator + 1)..].TrimStart();
+
+        if (Add(Split(value[..separator])))
+        {
+            await PublishAsync();
+            await OnSearch.InvokeAsync();
+        }
+    }
+
+    private async Task Submit()
+    {
+        await CommitDraftAsync();
+        await OnSearch.InvokeAsync();
+    }
+
+    private async Task RemoveAsync(string chip)
+    {
+        chips.Remove(chip);
+        await PublishAsync();
+
+        // Dropping the last tag would search for everything; wait for the next one instead.
+        if (chips.Count > 0)
+        {
+            await OnSearch.InvokeAsync();
+        }
+    }
+
+    private async Task EditAsync(string chip)
+    {
+        Add(Split(draft));
+        chips.Remove(chip);
+        draft = chip;
+        await PublishAsync();
+
+        if (inputRef is not null)
+        {
+            await inputRef.FocusEndAsync();
+        }
+    }
+
+    private async Task EditLast()
+    {
+        if (chips.Count > 0)
+        {
+            await EditAsync(chips[^1]);
+        }
+    }
+
+    private bool Add(IEnumerable<string> tags)
+    {
+        bool added = false;
+
+        foreach (string tag in tags)
+        {
+            if (!chips.Contains(tag, StringComparer.OrdinalIgnoreCase))
+            {
+                chips.Add(tag);
+                added = true;
+            }
+        }
+
+        return added;
+    }
+
+    private Task PublishAsync()
+    {
+        lastQuery = string.Join(", ", chips);
+        return QueryChanged.InvokeAsync(lastQuery);
+    }
+
+    private static List<string> Split(string? query) =>
+        (query ?? "").Split(new[] { ',', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    private static string Kind(string chip) =>
+        chip.StartsWith('-') ? "not" : chip.StartsWith("system:", StringComparison.OrdinalIgnoreCase) ? "system" : "";
+}

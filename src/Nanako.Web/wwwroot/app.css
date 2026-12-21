@@ -579,3 +579,8 @@ hr {
         display: none;
     }
 }
+
+/* The page behind the full-screen image viewer stays put (js/browse.js). */
+html.viewer-open {
+    overflow: hidden;
+}

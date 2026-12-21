@@ -176,7 +176,7 @@ app.MapGet("/img/vision/full/{fileId:long}", async (long fileId, VisionService v
 });
 
 // Serve a file's Hydrus thumbnail by file id for the Browse tab's grid.
-app.MapGet("/img/browse/{fileId:long}", async (long fileId) =>
+app.MapGet("/img/browse/{fileId:long}", async (long fileId, HttpContext ctx) =>
 {
     byte[]? bytes = await HApp.hydrusApi.GetThumbnailBytesAsync(fileId.ToString());
 
@@ -188,6 +188,9 @@ app.MapGet("/img/browse/{fileId:long}", async (long fileId) =>
     // Hydrus thumbnails are PNG or JPEG regardless of the source file type.
     bool isPng = bytes.Length > 3 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
 
+    // A file id always means the same file, so scrolling back costs nothing.
+    ctx.Response.Headers.CacheControl = "private, max-age=86400";
+
     return Microsoft.AspNetCore.Http.Results.File(bytes, isPng ? "image/png" : "image/jpeg");
 });
 
@@ -195,15 +198,24 @@ app.MapGet("/img/browse/{fileId:long}", async (long fileId) =>
 app.MapGet("/file/browse/{fileId:long}", (long fileId, HttpContext ctx) =>
     ProxyHydrusFileAsync(fileId.ToString(), ctx));
 
-// Media for the archive/delete filter. Still images larger than FilterPreviewMaxEdge
-// are served as a downscaled JPEG (a phone on Wi-Fi loads a 2048px JPEG far faster
-// than a 30 MB PNG), cacheable so the page's preload of the next card is reused.
-// Everything else — animations, small images, files outside the session — streams
-// the original, same as the Browse viewer.
-app.MapGet("/img/filter/{fileId:long}", async (long fileId, FilterService filter, HttpContext ctx) =>
+// Media for the archive/delete filter and the Browse viewer. Still images larger than
+// FilterPreviewMaxEdge are served as a downscaled JPEG (a phone on Wi-Fi loads a 2048px
+// JPEG far faster than a 30 MB PNG), cacheable so a preload of the next one is reused.
+// Everything else — animations, small images, files that aren't loaded — streams the
+// original.
+app.MapGet("/img/filter/{fileId:long}", (long fileId, FilterService filter, HttpContext ctx) =>
+    PreviewAsync(fileId.ToString(), filter.FindItem(fileId.ToString()), ctx));
+
+app.MapGet("/img/view/{fileId:long}", (long fileId, BrowseService browse, HttpContext ctx) =>
+    PreviewAsync(fileId.ToString(), browse.FindItem(fileId.ToString()), ctx));
+
+app.MapRazorComponents<Nanako.Web.Components.App>()
+    .AddInteractiveServerRenderMode();
+
+app.Run();
+
+static async Task<IResult> PreviewAsync(string id, BrowseService.BrowseItem? item, HttpContext ctx)
 {
-    string id = fileId.ToString();
-    var item = filter.FindItem(id);
     int edge = Options.Default.FilterPreviewMaxEdge;
 
     if (item is not null && edge > 0 && FilterService.CanPreview(item) && (item.Width > edge || item.Height > edge))
@@ -227,12 +239,7 @@ app.MapGet("/img/filter/{fileId:long}", async (long fileId, FilterService filter
     }
 
     return await ProxyHydrusFileAsync(id, ctx);
-});
-
-app.MapRazorComponents<Nanako.Web.Components.App>()
-    .AddInteractiveServerRenderMode();
-
-app.Run();
+}
 
 static string ContentTypeFor(string path)
 {
@@ -274,6 +281,11 @@ static async Task<IResult> ProxyHydrusFileAsync(string fileId, HttpContext ctx)
     }
 
     ctx.Response.Headers.AcceptRanges = "bytes";
+
+    if (upstream.IsSuccessStatusCode)
+    {
+        ctx.Response.Headers.CacheControl = "private, max-age=3600";
+    }
 
     await upstream.Content.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);
 

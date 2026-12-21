@@ -368,12 +368,27 @@ namespace Nanako.Properties
 		// empty string is a real choice (everything).
 		public string BrowseDefaultQuery { get; set; } = null;
 
+		// Named searches, one tap away on the Browse page. Each keeps its own sort and
+		// services so "Random favourites" and "Newest inbox" can live side by side.
+		public System.Collections.Generic.List<SavedSearch> BrowseSavedSearches { get; set; } =
+			new System.Collections.Generic.List<SavedSearch>();
+
+		public sealed class SavedSearch
+		{
+			public string Name { get; set; } = "";
+			public string Query { get; set; } = "";
+			public int SortType { get; set; } = 2;
+			public bool SortAsc { get; set; } = false;
+			public string FileServiceKey { get; set; } = "";
+			public string TagServiceKey { get; set; } = "";
+		}
+
 		public string BrowseFileServiceKey { get; set; } = "";
 		public string BrowseTagServiceKey { get; set; } = "";
 		public int BrowseSortType { get; set; } = 2;       // Hydrus enum: 2 = import time
 		public bool BrowseSortAsc { get; set; } = false;   // newest first
-		public int BrowseMaxResults { get; set; } = 2000;  // ids kept from a search
-		public int BrowsePageSize { get; set; } = 100;     // thumbnails per grid page
+		public int BrowseMaxResults { get; set; } = 2000;  // files loaded at a time
+		public int BrowsePageSize { get; set; } = 100;     // cells added per scroll step
 
 		// Group results whose tags share a value in this namespace into a single
 		// stack; within a stack files order by their numeric "page:" tag. Hydrus
