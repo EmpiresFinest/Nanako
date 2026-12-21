@@ -9,7 +9,7 @@
 
 @if (Br.ViewerItem is { } cur)
 {
-    <div class="bv" @ref="root">
+    <div class="bv" @ref="root" data-url="@($"file/browse/{cur.FileId}")" data-name="@(cur.FileId + cur.Ext)" data-mime="@cur.Mime">
         <div class="bv-stage">
             <div class="bv-track">
                 @for (int i = Math.Max(0, Br.ViewerIndex - 2); i <= Math.Min(Br.ViewerList!.Count - 1, Br.ViewerIndex + 2); i++)
@@ -53,15 +53,17 @@
                 {
                     <span class="badge bg-danger">trash</span>
                 }
-                <button type="button" class="bv-btn ms-auto" data-act="fullscreen" aria-label="Full screen" title="Full screen (F)">⛶</button>
+                <a class="bv-btn ms-auto" href="@($"file/browse/{cur.FileId}?download")" download aria-label="Download" title="Download">⬇</a>
+                <button type="button" class="bv-btn bv-share" data-act="share" aria-label="Share" title="Share">➦</button>
+                <button type="button" class="bv-btn" data-act="fullscreen" aria-label="Full screen" title="Full screen (F)">⛶</button>
                 <button type="button" class="bv-btn" data-act="info" aria-label="Info" title="Info (I)">ⓘ</button>
             </div>
 
             <div class="bv-bar">@Actions(cur)</div>
 
-            @if (Flash != null)
+            @if ((Flash ?? message) is { } text)
             {
-                <div class="bv-flash">@Flash</div>
+                <div class="bv-flash">@text</div>
             }
             @if (Br.LastError != null)
             {
@@ -71,34 +73,7 @@
 
         <aside class="bv-info">
             <button type="button" class="bv-grip" data-act="info" aria-label="Close info"></button>
-            <div class="small">
-                @cur.Width×@cur.Height · @cur.PrettySize · <span class="font-monospace">@cur.Mime</span>@(cur.PrettyDuration != null ? $" · {cur.PrettyDuration}" : "")@(cur.HasAudio ? " · 🔊" : "")
-            </div>
-            <div class="small text-secondary mb-2">imported @FormatTime(cur.TimeImported) · modified @FormatTime(cur.TimeModified)</div>
-
-            <div class="bv-info-actions">@Actions(cur)</div>
-            <a class="small" href="@($"file/browse/{cur.FileId}")" target="_blank" rel="noopener">Open original ↗</a>
-
-            @foreach (var svc in cur.TagsByService)
-            {
-                <div class="bv-head">@svc.Key</div>
-                <div class="d-flex flex-wrap gap-1">
-                    @foreach (var tag in svc.Value)
-                    {
-                        var t = tag;
-                        <button type="button" class="bv-tag" title="Add to the search" @onclick="() => OnTag.InvokeAsync(t)">@t</button>
-                    }
-                </div>
-            }
-
-            @if (cur.KnownUrls.Count > 0)
-            {
-                <div class="bv-head">Known URLs</div>
-                @foreach (var url in cur.KnownUrls)
-                {
-                    <div class="small bv-url"><a href="@url" target="_blank" rel="noreferrer">@url</a></div>
-                }
-            }
+            <FileInfo Item="cur" Ratings="Ratings" IsVisible="infoVisible" OnTag="OnTag" OnEditTags="OnEditTags" OnCopyLink="OnCopyLink" />
         </aside>
     </div>
 }
@@ -112,12 +87,16 @@
     /// <summary>The viewer closed; carries the file that was on screen.</summary>
     [Parameter] public EventCallback<string> OnClosed { get; set; }
 
+    [Parameter] public IReadOnlyList<HydrusRatingService> Ratings { get; set; } = Array.Empty<HydrusRatingService>();
+
     /// <summary>A short message to show over the image, e.g. "Copied".</summary>
     [Parameter] public string? Flash { get; set; }
 
     private ElementReference root;
     private DotNetObjectReference<BrowseViewer>? self;
     private bool isOpen;
+    private bool infoVisible;
+    private string? message;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -141,6 +120,24 @@
 
     [JSInvokable]
     public void ShowIndex(int index) => Br.ViewerGoTo(index);
+
+    [JSInvokable]
+    public void InfoShown(bool visible)
+    {
+        infoVisible = visible;
+        StateHasChanged();
+    }
+
+    /// <summary>Something the script has to say, e.g. that sharing failed.</summary>
+    [JSInvokable]
+    public async Task Say(string text)
+    {
+        message = text;
+        StateHasChanged();
+        await Task.Delay(4000);
+        message = null;
+        StateHasChanged();
+    }
 
     [JSInvokable]
     public async Task Close()
@@ -172,7 +169,7 @@
         return $"img/view/{item.FileId} {width}w, file/browse/{item.FileId} {item.Width}w";
     }
 
-    // Shown twice: under the thumb on a phone, in the side panel on a wide screen.
+    // Under the thumb on a phone; a wide screen has them in the side panel.
     private RenderFragment Actions(BrowseItem item) => @<text>
         @if (item.IsTrashed)
         {
@@ -196,11 +193,6 @@
             <button type="button" class="bv-action delete" @onclick="() => Br.TrashAsync(new[] { item })"><b>🗑</b>Delete</button>
         }
     </text>;
-
-    private static string FormatTime(long? unixSeconds) =>
-        unixSeconds is long s
-            ? DateTimeOffset.FromUnixTimeSeconds(s).ToLocalTime().ToString("yyyy-MM-dd HH:mm")
-            : "—";
 
     public void Dispose() => self?.Dispose();
 }

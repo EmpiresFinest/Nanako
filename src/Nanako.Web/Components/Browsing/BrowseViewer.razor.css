@@ -103,7 +103,14 @@
     background: rgba(20, 23, 28, 0.6);
     color: inherit;
     font-size: 1.1rem;
+    display: grid;
+    place-items: center;
+    text-decoration: none;
 }
+
+/* Only where the browser can share files (needs https). */
+.bv:not([data-share="1"]) .bv-share,
+.bv:not([data-share="1"]) ::deep .fi-share { display: none; }
 
 .bv-count {
     font-size: 0.9rem;
@@ -177,27 +184,6 @@
     -webkit-user-select: text;
 }
 
-.bv-head {
-    margin: 0.7rem 0 0.25rem;
-    color: var(--hn-text-dim);
-    font-size: 0.8rem;
-    font-weight: 600;
-}
-
-.bv-tag {
-    padding: 0.15rem 0.5rem;
-    border: none;
-    border-radius: 0.35rem;
-    background: var(--hn-panel-2);
-    color: var(--hn-text);
-    font-size: 0.78rem;
-    text-align: left;
-    word-break: break-word;
-}
-
-.bv-tag:hover { background: var(--hn-accent-strong); }
-.bv-url { word-break: break-all; }
-
 /* Wide screen: a side panel, open until closed. */
 @media (min-width: 900px) {
     .bv-info {
@@ -211,17 +197,6 @@
     /* Small images aren't blown up. */
     .bv-media { object-fit: scale-down; }
 
-    .bv-info-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.25rem;
-        margin-bottom: 0.5rem;
-    }
-
-    .bv-info-actions .bv-action {
-        min-width: 3.6rem;
-        background: var(--hn-panel-2);
-    }
 }
 
 /* Phone: slides up over the image when asked for. */
@@ -247,8 +222,6 @@
         transform: none;
     }
 
-    .bv-info-actions { display: none; }
-
     /* Keep a video's own controls above the action bar. */
     video.bv-media {
         height: calc(100% - 5rem - env(safe-area-inset-bottom));
@@ -270,11 +243,6 @@
         margin: auto;
         border-radius: 1rem;
         background: var(--hn-text-dim);
-    }
-
-    .bv-tag {
-        padding: 0.35rem 0.65rem;
-        font-size: 0.85rem;
     }
 
     .bv-nav { display: none; }

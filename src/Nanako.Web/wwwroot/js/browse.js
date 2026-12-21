@@ -112,6 +112,7 @@ window.nanakoViewer = (function () {
 
     function setInfo(open) {
         v.root.dataset.info = open ? "1" : "0";
+        v.dotnet.invokeMethodAsync("InfoShown", open).catch(() => { });
 
         if (!isPhone()) {
             remember("nanakoViewerInfo", open ? "1" : "0");
@@ -129,6 +130,28 @@ window.nanakoViewer = (function () {
         }
     }
 
+    function canShareFiles() {
+        try {
+            return !!navigator.share && navigator.canShare({ files: [new File(["x"], "x.png", { type: "image/png" })] });
+        } catch {
+            return false;
+        }
+    }
+
+    // Hand the file itself to the phone's share sheet.
+    async function share() {
+        const { url, name, mime } = v.root.dataset, dotnet = v.dotnet;
+
+        try {
+            const blob = await (await fetch(url)).blob();
+            await navigator.share({ files: [new File([blob], name, { type: mime || blob.type })] });
+        } catch (e) {
+            if (e.name !== "AbortError") { // closed without picking anything
+                dotnet.invokeMethodAsync("Say", "Couldn't share this file. Try downloading it instead.").catch(() => { });
+            }
+        }
+    }
+
     function act(name) {
         switch (name) {
             case "close": close(); break;
@@ -136,6 +159,7 @@ window.nanakoViewer = (function () {
             case "next": go(1); break;
             case "info": setInfo(!infoOpen()); break;
             case "fullscreen": toggleFullscreen(); break;
+            case "share": share(); break;
         }
     }
 
@@ -406,7 +430,8 @@ window.nanakoViewer = (function () {
         };
 
         root.dataset.chrome = "1";
-        root.dataset.info = !isPhone() && remember("nanakoViewerInfo") !== "0" ? "1" : "0";
+        root.dataset.share = canShareFiles() ? "1" : "0";
+        setInfo(!isPhone() && remember("nanakoViewerInfo") !== "0");
         document.documentElement.classList.add("viewer-open");
 
         // Drop the thumbnail behind an image once the image itself is in.

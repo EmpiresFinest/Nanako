@@ -1564,6 +1564,98 @@ namespace Nanako
 			return allOk;
 		}
 
+		/*
+		============================================
+		Ratings and notes
+		============================================
+		*/
+
+		/// <summary>The rating services: like/dislike, numerical stars, and counters.</summary>
+		public async Task<List<HydrusRatingService>> GetRatingServicesAsync()
+		{
+			var result = new List<HydrusRatingService>();
+			JObject all = await this.GetServices();
+
+			if (all == null) {
+				return result;
+			}
+
+			// Newer clients list the services under services_v2; older ones key them by id.
+			IEnumerable<(string Key, JObject Service)> services =
+				all["services_v2"] is JArray list ? list.OfType<JObject>().Select(s => ((string)s["service_key"], s))
+				: all["services"] is JArray plain ? plain.OfType<JObject>().Select(s => ((string)s["service_key"], s))
+				: all["services"] is JObject keyed ? keyed.Properties().Where(p => p.Value is JObject).Select(p => (p.Name, (JObject)p.Value))
+				: Enumerable.Empty<(string, JObject)>();
+
+			foreach (var (key, service) in services) {
+				int type = (int?)service["type"] ?? -1;
+
+				if (string.IsNullOrEmpty(key) || !System.Enum.IsDefined(typeof(HydrusRatingKind), type)) {
+					continue;
+				}
+
+				result.Add(new HydrusRatingService {
+					Key = key,
+					Name = (string)service["name"] ?? key,
+					Kind = (HydrusRatingKind)type,
+					MinStars = (int?)service["min_stars"] ?? 0,
+					MaxStars = (int?)service["max_stars"] ?? 5,
+				});
+			}
+
+			return result;
+		}
+
+		/// <summary>
+		/// Rate a file: a bool for like/dislike, an int for stars or a counter, null to clear.
+		/// Needs the "edit ratings" permission.
+		/// </summary>
+		public async Task<bool> SetRatingAsync(string fileHash, string serviceKey, object rating)
+		{
+			var body = new JObject {
+				["hash"] = fileHash,
+				["rating_service_key"] = serviceKey,
+				["rating"] = rating == null ? JValue.CreateNull() : JToken.FromObject(rating),
+			};
+
+			return await this.PostRequestAsync("/edit_ratings/set_rating", body.ToString(Newtonsoft.Json.Formatting.None)) != null;
+		}
+
+		/// <summary>A file's notes, name to text. Null when Hydrus didn't answer.</summary>
+		public async Task<Dictionary<string, string>> GetNotesAsync(string fileId)
+		{
+			string json = await this.GetRequestAsync("/get_files/file_metadata?include_notes=true&file_ids=" + System.Uri.EscapeDataString("[" + fileId + "]"));
+
+			if (string.IsNullOrEmpty(json)) {
+				return null;
+			}
+
+			var notes = new Dictionary<string, string>();
+
+			if (JObject.Parse(json).SelectToken("metadata[0].notes") is JObject found) {
+				foreach (JProperty note in found.Properties()) {
+					notes[note.Name] = (string)note.Value ?? "";
+				}
+			}
+
+			return notes;
+		}
+
+		/// <summary>Add a note, or replace the one with that name. Needs the "edit file notes" permission.</summary>
+		public async Task<bool> SetNoteAsync(string fileHash, string name, string text)
+		{
+			var body = new JObject { ["hash"] = fileHash, ["notes"] = new JObject { [name] = text } };
+
+			return await this.PostRequestAsync("/add_notes/set_notes", body.ToString(Newtonsoft.Json.Formatting.None)) != null;
+		}
+
+		public async Task<bool> DeleteNoteAsync(string fileHash, string name)
+		{
+			var body = new JObject { ["hash"] = fileHash, ["note_names"] = new JArray(name) };
+
+			return await this.PostRequestAsync("/add_notes/delete_notes", body.ToString(Newtonsoft.Json.Formatting.None)) != null;
+		}
+
 		/// <summary>Service keys of the LOCAL tag services — the only ones a delete can act on.</summary>
 		public async Task<HashSet<string>> GetLocalTagServiceKeysAsync()
 		{
@@ -1582,6 +1674,23 @@ namespace Nanako
 
 			return keys;
 		}
+	}
+
+	/// <summary>Hydrus's service type numbers for the three kinds of rating.</summary>
+	public enum HydrusRatingKind
+	{
+		Stars = 6,
+		Like = 7,
+		Counter = 22,
+	}
+
+	public sealed class HydrusRatingService
+	{
+		public string Key { get; set; }
+		public string Name { get; set; }
+		public HydrusRatingKind Kind { get; set; }
+		public int MinStars { get; set; }
+		public int MaxStars { get; set; }
 	}
 
 	/// <summary>

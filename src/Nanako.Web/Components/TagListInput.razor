@@ -31,7 +31,7 @@
                 @* mousedown would blur the input (closing this list) before the click lands. *@
                 <button type="button" class="tli-item @(index == suggestIndex ? "active" : "")"
                         @onmousedown:preventDefault="true" @onclick="() => AcceptAsync(suggestion.Key)">
-                    <span class="tli-tag">@suggestion.Key</span>
+                    <span class="tli-tag @TagColours.Css(suggestion.Key)">@suggestion.Key</span>
                     @if (suggestion.Value >= 0)
                     {
                         <span class="tli-count">@suggestion.Value.ToString("N0")</span>

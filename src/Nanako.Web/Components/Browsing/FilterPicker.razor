@@ -1,0 +1,397 @@
+@* Builds a Hydrus system predicate by tapping: pick what to filter on, then fill in the
+   details. The wording is what Hydrus's own parser accepts, without commas, which
+   separate the entries of a search (SearchQuery keeps filetype lists together). *@
+
+<div class="fp-backdrop" @onclick="Close">
+    <div class="fp" role="dialog" aria-label="Add a filter" @onclick:stopPropagation="true">
+        <div class="fp-head">
+            @if (form != Form.List)
+            {
+                <button type="button" class="fp-icon" aria-label="Back" @onclick="() => form = Form.List">‹</button>
+            }
+            <span class="fw-semibold">@Title</span>
+            <button type="button" class="fp-icon ms-auto" aria-label="Close" @onclick="Close">✕</button>
+        </div>
+
+        <div class="fp-body">
+            @switch (form)
+            {
+                case Form.List:
+                    <div class="fp-list">
+                        <button type="button" @onclick="() => Open(Form.FileType)"><b>🖼</b>File type</button>
+                        <button type="button" @onclick="() => Open(Form.Time)"><b>🕑</b>Date</button>
+                        <button type="button" @onclick="() => Open(Form.Size)"><b>💾</b>File size</button>
+                        <button type="button" @onclick="() => Open(Form.Dimensions)"><b>📐</b>Resolution</button>
+                        <button type="button" @onclick="() => Open(Form.Shape)"><b>▭</b>Shape</button>
+                        <button type="button" @onclick="() => Open(Form.Length)"><b>⏱</b>Duration</button>
+                        <button type="button" @onclick="() => Open(Form.Tags)"><b>🏷</b>Number of tags</button>
+                        <button type="button" @onclick="() => Open(Form.Rating)" disabled="@(Ratings.Count == 0)"><b>★</b>Rating</button>
+                        <button type="button" @onclick="() => Open(Form.Site)"><b>🔗</b>Website</button>
+                        <button type="button" @onclick="() => Open(Form.Limit)"><b>#</b>Limit</button>
+                    </div>
+                    <div class="fp-label">One tap</div>
+                    <div class="fp-toggles">
+                        @foreach (var (label, predicate) in Quick)
+                        {
+                            <button type="button" @onclick="() => Submit(predicate)">@label</button>
+                        }
+                    </div>
+                    break;
+
+                case Form.FileType:
+                    <div class="fp-segments">
+                        <button type="button" class="@(isNot ? "" : "on")" @onclick="() => isNot = false">is</button>
+                        <button type="button" class="@(isNot ? "on" : "")" @onclick="() => isNot = true">is not</button>
+                    </div>
+                    @foreach (var (group, any, types) in SearchQuery.FileTypes)
+                    {
+                        <div class="fp-label">@group</div>
+                        <div class="fp-toggles">
+                            <button type="button" class="@(picked.Contains(any) ? "on" : "")" aria-pressed="@Pressed(any)" @onclick="() => ToggleAll(any, types)">any</button>
+                            @foreach (string type in types)
+                            {
+                                <button type="button" class="@(picked.Contains(type) ? "on" : "")" aria-pressed="@Pressed(type)" @onclick="() => ToggleType(type, any)">@type</button>
+                            }
+                        </div>
+                    }
+                    break;
+
+                case Form.Time:
+                    <div class="fp-segments">
+                        @foreach (var (label, name) in Times)
+                        {
+                            <button type="button" class="@(time == name ? "on" : "")" @onclick="() => time = name">@label</button>
+                        }
+                    </div>
+                    <div class="fp-segments">
+                        <button type="button" class="@(when == "last" ? "on" : "")" @onclick="@(() => when = "last")">in the last</button>
+                        <button type="button" class="@(when == "before" ? "on" : "")" @onclick="@(() => when = "before")">longer ago than</button>
+                        <button type="button" class="@(when == "date" ? "on" : "")" @onclick="@(() => when = "date")">a date</button>
+                    </div>
+                    @if (when == "date")
+                    {
+                        <div class="fp-row">
+                            <select class="form-select" @bind="dateIs" aria-label="Compared with the date">
+                                <option value=">">after</option>
+                                <option value="<">before</option>
+                                <option value="=">on</option>
+                            </select>
+                            <input type="date" class="form-control" aria-label="Date" @bind="date" />
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="fp-row">
+                            <input type="number" min="1" class="form-control" aria-label="How many" @bind="amount" @bind:event="oninput" />
+                            <select class="form-select" aria-label="Unit" @bind="span">
+                                <option value="hours">hours</option>
+                                <option value="days">days</option>
+                                <option value="weeks">weeks</option>
+                                <option value="months">months</option>
+                                <option value="years">years</option>
+                            </select>
+                        </div>
+                    }
+                    break;
+
+                case Form.Size:
+                    <div class="fp-row">
+                        @Compare("larger than", "smaller than", "about")
+                        <input type="number" min="0" class="form-control" aria-label="Size" @bind="amount" @bind:event="oninput" />
+                        <select class="form-select" aria-label="Unit" @bind="sizeUnit">
+                            <option>KB</option>
+                            <option>MB</option>
+                            <option>GB</option>
+                        </select>
+                    </div>
+                    break;
+
+                case Form.Dimensions:
+                    <div class="fp-segments">
+                        <button type="button" class="@(side == "width" ? "on" : "")" @onclick="@(() => Measure("width", 1920))">width</button>
+                        <button type="button" class="@(side == "height" ? "on" : "")" @onclick="@(() => Measure("height", 1080))">height</button>
+                        <button type="button" class="@(side == "pixels" ? "on" : "")" @onclick="@(() => Measure("pixels", 2))">megapixels</button>
+                    </div>
+                    <div class="fp-row">
+                        @Compare("more than", "less than", "about")
+                        <input type="number" min="0" class="form-control" aria-label="Value" @bind="amount" @bind:event="oninput" />
+                        <span class="fp-unit">@(side == "pixels" ? "MP" : "px")</span>
+                    </div>
+                    break;
+
+                case Form.Shape:
+                    <div class="fp-toggles">
+                        <button type="button" @onclick="@(() => Submit("system:ratio is portrait"))">portrait</button>
+                        <button type="button" @onclick="@(() => Submit("system:ratio is landscape"))">landscape</button>
+                        <button type="button" @onclick="@(() => Submit("system:ratio is square"))">square</button>
+                    </div>
+                    <div class="fp-label">Or an exact shape</div>
+                    <div class="fp-row">
+                        <select class="form-select" aria-label="Comparison" @bind="ratioIs">
+                            <option value="is">exactly</option>
+                            <option value="is wider than">wider than</option>
+                            <option value="is taller than">taller than</option>
+                        </select>
+                        <input type="number" min="1" class="form-control" aria-label="Width part" @bind="ratioW" @bind:event="oninput" />
+                        <span class="fp-unit">:</span>
+                        <input type="number" min="1" class="form-control" aria-label="Height part" @bind="ratioH" @bind:event="oninput" />
+                    </div>
+                    break;
+
+                case Form.Length:
+                    <div class="fp-row">
+                        @Compare("longer than", "shorter than", "about")
+                        <input type="number" min="0" class="form-control" aria-label="Duration" @bind="amount" @bind:event="oninput" />
+                        <select class="form-select" aria-label="Unit" @bind="lengthUnit">
+                            <option>seconds</option>
+                            <option>minutes</option>
+                            <option>hours</option>
+                        </select>
+                    </div>
+                    break;
+
+                case Form.Tags:
+                    <div class="fp-row">
+                        @Compare("more than", "fewer than", "exactly", "=")
+                        <input type="number" min="0" class="form-control" aria-label="Number of tags" @bind="amount" @bind:event="oninput" />
+                    </div>
+                    <div class="fp-label">Count only one kind of tag (optional)</div>
+                    <input class="form-control" placeholder="namespace, e.g. character" autocapitalize="off" autocomplete="off" aria-label="Namespace" @bind="ns" @bind:event="oninput" />
+                    break;
+
+                case Form.Rating:
+                    <select class="form-select mb-2" aria-label="Rating service" @bind="ratingKey">
+                        @foreach (var service in Ratings)
+                        {
+                            <option value="@service.Key">@service.Name</option>
+                        }
+                    </select>
+                    @if (Rating is { } chosen)
+                    {
+                        <div class="fp-toggles">
+                            @if (chosen.Kind == HydrusRatingKind.Like)
+                            {
+                                <button type="button" @onclick="@(() => Submit($"system:rating for {chosen.Name} is like"))">👍 liked</button>
+                                <button type="button" @onclick="@(() => Submit($"system:rating for {chosen.Name} is dislike"))">👎 disliked</button>
+                            }
+                            @if (chosen.Kind != HydrusRatingKind.Counter)
+                            {
+                                <button type="button" @onclick="@(() => Submit($"system:has a rating for {chosen.Name}"))">rated</button>
+                                <button type="button" @onclick="@(() => Submit($"system:does not have a rating for {chosen.Name}"))">not rated</button>
+                            }
+                        </div>
+                        @if (chosen.Kind != HydrusRatingKind.Like)
+                        {
+                            <div class="fp-row mt-2">
+                                @Compare("more than", "less than", "exactly", "=")
+                                <input type="number" min="0" class="form-control" aria-label="Rating" @bind="amount" @bind:event="oninput" />
+                                @if (chosen.Kind == HydrusRatingKind.Stars)
+                                {
+                                    <span class="fp-unit">of @chosen.MaxStars</span>
+                                }
+                            </div>
+                        }
+                    }
+                    break;
+
+                case Form.Site:
+                    <div class="fp-segments">
+                        <button type="button" class="@(isNot ? "" : "on")" @onclick="() => isNot = false">came from</button>
+                        <button type="button" class="@(isNot ? "on" : "")" @onclick="() => isNot = true">didn't come from</button>
+                    </div>
+                    <input class="form-control" placeholder="e.g. twitter.com" inputmode="url" autocapitalize="off" autocomplete="off" aria-label="Website" @bind="site" @bind:event="oninput" />
+                    break;
+
+                case Form.Limit:
+                    <div class="fp-row">
+                        <span class="fp-unit">Show at most</span>
+                        <input type="number" min="1" class="form-control" aria-label="Limit" @bind="amount" @bind:event="oninput" />
+                        <span class="fp-unit">files</span>
+                    </div>
+                    <div class="form-text">With the sort order set to Random, this gives you a random handful.</div>
+                    break;
+            }
+        </div>
+
+        @if (form is not Form.List && !(form == Form.Rating && Rating?.Kind == HydrusRatingKind.Like))
+        {
+            <div class="fp-foot">
+                <code class="fp-preview">@(Built ?? "")</code>
+                <button type="button" class="btn btn-primary" disabled="@(Built is null)" @onclick="() => Submit(Built!)">@(Editing is null ? "Add" : "Update")</button>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private enum Form { List, FileType, Time, Size, Dimensions, Shape, Length, Tags, Rating, Site, Limit }
+
+    /// <summary>A predicate was built.</summary>
+    [Parameter] public EventCallback<string> OnAdd { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public IReadOnlyList<HydrusRatingService> Ratings { get; set; } = Array.Empty<HydrusRatingService>();
+
+    /// <summary>A filetype entry to change, opening straight on its choices.</summary>
+    [Parameter] public string? Editing { get; set; }
+
+    private static readonly (string Label, string Predicate)[] Quick =
+    {
+        ("Inbox", "system:inbox"),
+        ("Archived", "system:archive"),
+        ("Has a duration", "system:has duration"),
+        ("Still images", "system:no duration"),
+        ("With sound", "system:has audio"),
+        ("No sound", "system:no audio"),
+        ("Untagged", "system:untagged"),
+        ("Has web links", "system:has urls"),
+        ("No web links", "system:no urls"),
+        ("Has notes", "system:has notes"),
+        ("Transparent", "system:has transparency"),
+        ("Has duplicates", "system:number of file relationships > 0 duplicates"),
+        ("Best of its duplicates", "system:is the best quality file of its duplicate group"),
+    };
+
+    private static readonly (string Label, string Name)[] Times =
+    {
+        ("imported", "import time"),
+        ("archived", "archived time"),
+        ("modified", "modified time"),
+        ("last viewed", "last viewed time"),
+    };
+
+    private Form form = Form.List;
+    private bool isNot;
+    private readonly HashSet<string> picked = new(StringComparer.OrdinalIgnoreCase);
+    private int? amount;
+    private string compare = ">";
+    private string time = "import time", when = "last", span = "days", dateIs = ">";
+    private DateOnly? date;
+    private string sizeUnit = "MB", lengthUnit = "seconds", side = "width";
+    private string ratioIs = "is";
+    private int? ratioW = 16, ratioH = 9;
+    private string ns = "", site = "", ratingKey = "";
+
+    protected override void OnInitialized()
+    {
+        ratingKey = Ratings.FirstOrDefault()?.Key ?? "";
+
+        if (Editing is not null && SearchQuery.ReadFileType(Editing) is { } current)
+        {
+            form = Form.FileType;
+            isNot = current.IsNot;
+            picked.UnionWith(current.Types);
+        }
+    }
+
+    private HydrusRatingService? Rating => Ratings.FirstOrDefault(r => r.Key == ratingKey);
+
+    private string Title => form switch
+    {
+        Form.List => "Add a filter",
+        Form.FileType => "File type",
+        Form.Time => "Date",
+        Form.Size => "File size",
+        Form.Dimensions => "Resolution",
+        Form.Shape => "Shape",
+        Form.Length => "Duration",
+        Form.Tags => "Number of tags",
+        Form.Rating => "Rating",
+        Form.Site => "Website",
+        _ => "Limit",
+    };
+
+    private void Open(Form which)
+    {
+        form = which;
+        isNot = false;
+        compare = ">";
+        when = "last";
+        amount = which switch
+        {
+            Form.Time => 7,
+            Form.Size => 5,
+            Form.Dimensions => 1920,
+            Form.Length => 30,
+            Form.Tags => 5,
+            Form.Rating => 3,
+            Form.Limit => 256,
+            _ => null,
+        };
+    }
+
+    private void Measure(string what, int start)
+    {
+        side = what;
+        amount = start;
+    }
+
+    private string Pressed(string type) => picked.Contains(type) ? "true" : "false";
+
+    // "any" stands for the whole group, so it and the single types replace each other.
+    private void ToggleAll(string any, string[] types)
+    {
+        if (!picked.Remove(any))
+        {
+            picked.ExceptWith(types);
+            picked.Add(any);
+        }
+    }
+
+    private void ToggleType(string type, string any)
+    {
+        picked.Remove(any);
+
+        if (!picked.Remove(type))
+        {
+            picked.Add(type);
+        }
+    }
+
+    private RenderFragment Compare(string more, string less, string third, string thirdOp = "~=") => @<select class="form-select" aria-label="Comparison" @bind="compare">
+        <option value=">">@more</option>
+        <option value="<">@less</option>
+        <option value="@thirdOp">@third</option>
+    </select>;
+
+    /// <summary>The predicate as filled in so far, or null while something is missing.</summary>
+    private string? Built => form switch
+    {
+        Form.FileType => picked.Count == 0 ? null : SearchQuery.FileType(isNot, InOrder()),
+        Form.Time when when == "date" => date is { } d ? $"system:{time} {dateIs} {d:yyyy-MM-dd}" : null,
+        Form.Time => amount is not > 0 ? null : $"system:{time} {(when == "last" ? "<" : ">")} {Span(amount.Value)}",
+        Form.Size => amount is null ? null : $"system:filesize {compare} {amount} {sizeUnit}",
+        Form.Dimensions => amount is null ? null
+            : side == "pixels" ? $"system:num pixels {compare} {amount} megapixels" : $"system:{side} {compare} {amount}",
+        Form.Shape => ratioW is > 0 && ratioH is > 0 ? $"system:ratio {ratioIs} {ratioW}:{ratioH}" : null,
+        Form.Length => amount is null ? null : $"system:duration {compare} {amount} {lengthUnit}",
+        Form.Tags => amount is null ? null
+            : Clean(ns).TrimEnd(':') is { Length: > 0 } only ? $"system:number of {only} tags {compare} {amount}" : $"system:number of tags {compare} {amount}",
+        Form.Rating => amount is null || Rating is not { } r ? null
+            : r.Kind == HydrusRatingKind.Stars ? (amount <= r.MaxStars ? $"system:rating for {r.Name} {compare} {amount}/{r.MaxStars}" : null)
+            : $"system:rating for {r.Name} {compare} {amount}",
+        Form.Site => Domain(site) is { Length: > 0 } host ? $"system:{(isNot ? "does not have" : "has")} domain {host}" : null,
+        Form.Limit => amount is > 0 ? $"system:limit = {amount}" : null,
+        _ => null,
+    };
+
+    // Hydrus has no weeks.
+    private string Span(int count) => span == "weeks" ? $"{count * 7} days" : $"{count} {span}";
+
+    private IEnumerable<string> InOrder() =>
+        SearchQuery.FileTypes.SelectMany(g => g.Types.Prepend(g.AnyName)).Where(picked.Contains);
+
+    private static string Clean(string text) => text.Replace(",", " ").Trim();
+
+    // A pasted address is fine: only the site name counts.
+    private static string Domain(string text)
+    {
+        string host = Clean(text).ToLowerInvariant();
+        int scheme = host.IndexOf("://", StringComparison.Ordinal);
+        host = (scheme < 0 ? host : host[(scheme + 3)..]).Split('/', '?', ' ')[0];
+        return host.StartsWith("www.", StringComparison.Ordinal) ? host[4..] : host;
+    }
+
+    private Task Submit(string predicate) => OnAdd.InvokeAsync(predicate);
+
+    private Task Close() => OnClose.InvokeAsync();
+}

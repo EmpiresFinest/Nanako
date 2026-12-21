@@ -584,3 +584,20 @@ hr {
 html.viewer-open {
     overflow: hidden;
 }
+
+/* ---- Tag colours by namespace (TagColours.cs), after Hydrus's own ---- */
+.ns-none { color: #7db8f5; }
+.ns-other { color: #a9cbe3; }
+.ns-character { color: #5fdc6a; }
+.ns-person { color: #58c48f; }
+.ns-creator { color: #ff7b72; }
+.ns-studio { color: #e58a8a; }
+.ns-series { color: #e08bf0; }
+.ns-system { color: #e3a857; }
+.ns-meta { color: #b3bac4; }
+
+/* "Install app" in the menu, only while the browser offers it (js/nanako.js). */
+.nav-install { display: none; }
+html.can-install .nav-install { display: block; }
+.nav-install .nav-link { width: 100%; border: none; background: none; text-align: left; }
+.nav-install-icon { display: inline-block; width: 1.25rem; margin-right: 0.75rem; text-align: center; }

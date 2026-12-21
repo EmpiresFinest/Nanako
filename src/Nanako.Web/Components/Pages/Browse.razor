@@ -15,11 +15,16 @@
 @* ---------- Search bar: on a phone it stays at the top while scrolling ---------- *@
 <div class="browse-bar">
     <QueryBar @ref="queryBar" Predicates="predicateExamples" TagServiceKey="@Opt.Default.BrowseTagServiceKey"
-              Query="@Opt.Default.BrowseQuery" QueryChanged="@(q => Opt.Default.BrowseQuery = q)" OnSearch="Search">
+              Query="@Opt.Default.BrowseQuery" QueryChanged="@(q => Opt.Default.BrowseQuery = q)" OnSearch="Search" EditElsewhere="EditInPicker">
+      <Tools>
+        <button class="btn btn-outline-secondary" title="Add a filter: file type, date, size, rating…" aria-label="Add a filter"
+                @onclick="() => OpenPicker(null)">＋</button>
         <button class="btn btn-outline-secondary @(panel == Panel.Saved ? "active" : "")" title="Saved searches" aria-label="Saved searches"
                 @onclick="() => Toggle(Panel.Saved)">★</button>
         <button class="btn btn-outline-secondary browse-options-toggle @(panel == Panel.Options ? "active" : "")" title="Sort and options" aria-label="Sort and options"
                 @onclick="() => Toggle(Panel.Options)">⚙</button>
+      </Tools>
+      <SubmitButton>
         @if (Br.IsSearching)
         {
             <button class="btn btn-danger" title="Stop loading" @onclick="() => Br.CancelSearch()">Stop</button>
@@ -28,6 +33,7 @@
         {
             <button class="btn btn-primary" @onclick="SubmitAsync">Search</button>
         }
+      </SubmitButton>
     </QueryBar>
 
     @if (panel == Panel.Saved)
@@ -115,14 +121,15 @@
                 <input id="br-max" type="number" min="1" max="100000" class="form-control form-control-sm"
                        value="@Opt.Default.BrowseMaxResults" @onchange="@(e => SaveInt(v => Opt.Default.BrowseMaxResults = v, e, 2000))" />
             </div>
-            <div class="col-12 browse-options-predicate">
-                <select class="form-select form-select-sm" value="" aria-label="Add a system predicate" @onchange="InsertPredicate">
-                    <option value="">Add a system predicate…</option>
-                    @foreach (var p in predicateExamples)
-                    {
-                        <option value="@p">@p</option>
-                    }
-                </select>
+            <div class="col-12 browse-narrow-block">
+                <label class="form-label" for="br-columns">Images per row: @Opt.Default.BrowsePhoneColumns</label>
+                <input id="br-columns" type="range" min="1" max="6" class="form-range" value="@Opt.Default.BrowsePhoneColumns"
+                       @oninput="@(e => Opt.Default.BrowsePhoneColumns = Clamp(e, 1, 6, 3))" @onchange="@(_ => Opt.Default.Save())" />
+            </div>
+            <div class="col-md-4 browse-wide-block">
+                <label class="form-label" for="br-thumb">Thumbnail size: @Opt.Default.BrowseThumbSize px</label>
+                <input id="br-thumb" type="range" min="90" max="360" step="10" class="form-range" value="@Opt.Default.BrowseThumbSize"
+                       @oninput="@(e => Opt.Default.BrowseThumbSize = Clamp(e, 90, 360, 150))" @onchange="@(_ => Opt.Default.Save())" />
             </div>
         </div>
     </div>
@@ -168,7 +175,7 @@
 </div>
 
 <div class="browse-results" @ref="gridRef" data-selecting="@(Br.Selected.Count > 0 ? "1" : "0")">
-    <div class="browse-grid">
+    <div class="browse-grid" style="--columns:@Opt.Default.BrowsePhoneColumns; --thumb:@(Opt.Default.BrowseThumbSize)px">
         @foreach (var group in Br.ShownGroups)
         {
             var g = group;
@@ -251,7 +258,12 @@
     </div>
 }
 
-<BrowseViewer OnTag="AddTagToQuery" OnEditTags="@(item => OpenTagEditor(new List<BrowseItem> { item }))"
+@if (pickerOpen)
+{
+    <FilterPicker Ratings="ratingServices" Editing="@pickerEditing" OnAdd="AddFilterAsync" OnClose="() => pickerOpen = false" />
+}
+
+<BrowseViewer Ratings="ratingServices" OnTag="AddTagToQuery" OnEditTags="@(item => OpenTagEditor(new List<BrowseItem> { item }))"
               OnCopyLink="CopyToClipboard" OnClosed="ViewerClosed" Flash="@flash" />
 
 @* ---------- Undo / messages ---------- *@
@@ -352,7 +364,7 @@ else if (flash != null && Br.ViewerItem == null)
                     @foreach (var entry in TagCounts())
                     {
                         var t = entry.Key;
-                        <span class="browse-tag-editable">
+                        <span class="browse-tag-editable @TagColours.Css(t)">
                             @t@(tagTargets.Count > 1 && entry.Value < tagTargets.Count ? $" ×{entry.Value}" : "")
                             <button type="button" class="browse-tag-x" title="Remove" aria-label="Remove @t" @onclick="() => RemoveTag(t)">✕</button>
                         </span>
@@ -381,6 +393,10 @@ else if (flash != null && Br.ViewerItem == null)
     private string? flash;
     private int flashId;
     private IReadOnlyList<BrowseItem>? undoShown;
+
+    private List<HydrusRatingService> ratingServices = new();
+    private bool pickerOpen;
+    private string? pickerEditing;
 
     private string newSavedName = "";
     private bool shareOpen;
@@ -451,6 +467,7 @@ else if (flash != null && Br.ViewerItem == null)
             fileServices = await Nanako.App.hydrusApi.GetFileServicesAsync();
             tagServices = await Nanako.App.hydrusApi.GetSearchTagServicesAsync();
             writableTagServices = await Nanako.App.hydrusApi.GetTagServicesAsync();
+            ratingServices = await Nanako.App.hydrusApi.GetRatingServicesAsync();
         }
         catch { }
     }
@@ -552,16 +569,41 @@ else if (flash != null && Br.ViewerItem == null)
         Search();
     }
 
-    private void InsertPredicate(ChangeEventArgs e)
-    {
-        string predicate = (string?)e.Value ?? "";
+    /* ----- filter picker ----- */
 
-        if (predicate.Length > 0)
+    private void OpenPicker(string? editing)
+    {
+        pickerEditing = editing;
+        pickerOpen = true;
+        panel = Panel.None;
+    }
+
+    // Filetypes are easier to change where they were picked than as text.
+    private bool EditInPicker(string chip)
+    {
+        if (SearchQuery.ReadFileType(chip) is null)
         {
-            AppendToQuery(predicate);
-            Search();
+            return false;
+        }
+
+        OpenPicker(chip);
+        StateHasChanged();
+        return true;
+    }
+
+    private async Task AddFilterAsync(string predicate)
+    {
+        pickerOpen = false;
+
+        if (queryBar is not null)
+        {
+            await queryBar.CommitDraftAsync();
+            await queryBar.AddAsync(predicate, pickerEditing);
         }
     }
+
+    private static int Clamp(ChangeEventArgs e, int low, int high, int fallback) =>
+        int.TryParse((string?)e.Value, out int value) ? Math.Clamp(value, low, high) : fallback;
 
     private static void AppendToQuery(string tag)
     {

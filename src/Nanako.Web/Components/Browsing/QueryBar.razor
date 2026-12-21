@@ -3,12 +3,11 @@
    text, so it can be saved, shared and edited anywhere else. *@
 
 <div class="qb">
-    <div class="qb-row">
         <TagListInput @ref="inputRef" Id="br-query" IsQuery="true" Predicates="Predicates" TagServiceKey="@TagServiceKey"
-                      InputClass="form-control font-monospace" Placeholder="@(chips.Count == 0 ? "Search tags…" : "Add a tag…")"
+                      InputClass="form-control" Placeholder="@(chips.Count == 0 ? "Search tags…" : "Add a tag…")"
                       Value="@draft" ValueChanged="OnDraft" OnSubmit="Submit" OnEmptyBackspace="EditLast" />
-        @ChildContent
-    </div>
+        <div class="qb-tools">@Tools</div>
+        <div class="qb-submit">@SubmitButton</div>
     @if (chips.Count > 0)
     {
         <div class="qb-chips">
@@ -16,7 +15,7 @@
             {
                 var chip = c;
                 <span class="qb-chip @Kind(chip)" @key="chip">
-                    <button type="button" class="qb-text" title="Edit" @onclick="() => EditAsync(chip)">@chip</button>
+                    <button type="button" class="qb-text @(chip.StartsWith('-') ? "" : TagColours.Css(chip))" title="Edit" @onclick="() => EditAsync(chip)">@chip</button>
                     <button type="button" class="qb-x" title="Remove" aria-label="Remove @chip" @onclick="() => RemoveAsync(chip)">✕</button>
                 </span>
             }
@@ -33,8 +32,12 @@
     [Parameter] public IReadOnlyList<string> Predicates { get; set; } = Array.Empty<string>();
     [Parameter] public string? TagServiceKey { get; set; }
 
-    /// <summary>Buttons shown beside the input.</summary>
-    [Parameter] public RenderFragment? ChildContent { get; set; }
+    /// <summary>Buttons beside the input; beside the chips on a phone.</summary>
+    [Parameter] public RenderFragment? Tools { get; set; }
+    [Parameter] public RenderFragment? SubmitButton { get; set; }
+
+    /// <summary>A chip was tapped. True when the page edits it some other way than as text.</summary>
+    [Parameter] public Func<string, bool>? EditElsewhere { get; set; }
 
     private TagListInput? inputRef;
     private List<string> chips = new();
@@ -62,6 +65,24 @@
             draft = "";
             await PublishAsync();
         }
+    }
+
+    /// <summary>Add a finished entry, in place of another one when given, and search.</summary>
+    public async Task AddAsync(string entry, string? replacing = null)
+    {
+        int at = replacing is null ? -1 : chips.IndexOf(replacing);
+
+        if (at >= 0)
+        {
+            chips[at] = entry;
+        }
+        else
+        {
+            Add(new[] { entry });
+        }
+
+        await PublishAsync();
+        await OnSearch.InvokeAsync();
     }
 
     private async Task OnDraft(string value)
@@ -104,6 +125,11 @@
 
     private async Task EditAsync(string chip)
     {
+        if (EditElsewhere?.Invoke(chip) == true)
+        {
+            return;
+        }
+
         Add(Split(draft));
         chips.Remove(chip);
         draft = chip;
@@ -145,10 +171,7 @@
         return QueryChanged.InvokeAsync(lastQuery);
     }
 
-    private static List<string> Split(string? query) =>
-        (query ?? "").Split(new[] { ',', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+    private static List<string> Split(string? query) => SearchQuery.Split(query);
 
     private static string Kind(string chip) =>
         chip.StartsWith('-') ? "not" : chip.StartsWith("system:", StringComparison.OrdinalIgnoreCase) ? "system" : "";

@@ -321,3 +321,32 @@ window.nanakoTagInput = {
         el.setSelectionRange(pos, pos);
     }
 };
+
+// ---------------------------------------------------------------------------
+// Installing as an app. Browsers only allow it over https (or localhost); when one offers
+// it, the menu shows "Install app" (NavMenu.razor).
+// ---------------------------------------------------------------------------
+(function () {
+    let offer = null;
+
+    window.addEventListener("beforeinstallprompt", e => {
+        e.preventDefault();
+        offer = e;
+        document.documentElement.classList.add("can-install");
+    });
+
+    window.addEventListener("appinstalled", () => document.documentElement.classList.remove("can-install"));
+
+    window.nanakoInstall = async function () {
+        if (offer) {
+            offer.prompt();
+            await offer.userChoice;
+            offer = null;
+            document.documentElement.classList.remove("can-install");
+        }
+    };
+
+    if ("serviceWorker" in navigator && window.isSecureContext) {
+        navigator.serviceWorker.register("/sw.js").catch(() => { });
+    }
+})();

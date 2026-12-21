@@ -9,7 +9,7 @@
     right: 0;
     top: 100%;
     z-index: 50;
-    max-height: 16rem;
+    max-height: 20rem;
     overflow-y: auto;
     border: 1px solid var(--hn-border);
     border-radius: 0 0 0.4rem 0.4rem;
@@ -25,7 +25,7 @@
     border: none;
     background: transparent;
     color: var(--hn-text);
-    font-size: 0.82rem;
+    font-size: 0.92rem;
     text-align: left;
 }
 
@@ -37,10 +37,8 @@
 .tli-tag {
     flex: 1 1 auto;
     min-width: 0;
-    overflow: hidden;
-    font-family: var(--bs-font-monospace);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    /* A long tag wraps: the end of it is often what tells two apart. */
+    overflow-wrap: anywhere;
 }
 
 .tli-count {
@@ -52,7 +50,8 @@
 /* Finger-sized rows on a touch screen. */
 @media (pointer: coarse) {
     .tli-item {
-        padding: 0.65rem 0.75rem;
-        font-size: 0.95rem;
+        padding: 0.7rem 0.85rem;
+        font-size: 1.05rem;
+        line-height: 1.3;
     }
 }

@@ -1,0 +1,259 @@
+@* What Hydrus knows about one file: the basics, where it came from, ratings, notes and
+   tags. Shown inside the viewer. The sections remember whether they're open while you
+   move from file to file, because the browser keeps that on the <details> itself. *@
+@using BrowseItem = Nanako.Web.Services.BrowseService.BrowseItem
+@inject BrowseService Br
+
+<div class="fi">
+    <div class="fi-row fi-title">
+        <span class="fi-heading">File info</span>
+        <a class="fi-btn" href="@($"file/browse/{Item.FileId}?download")" download aria-label="Download" title="Download">⬇</a>
+        <button type="button" class="fi-btn fi-share" data-act="share" aria-label="Share" title="Share">➦</button>
+        @if (BrowseService.HyshareViewUrl(Item) is { } link)
+        {
+            <button type="button" class="fi-btn" aria-label="Copy hyshare link" title="Copy hyshare link" @onclick="() => OnCopyLink.InvokeAsync(link)">🔗</button>
+        }
+        <a class="fi-btn" href="@($"file/browse/{Item.FileId}")" target="_blank" rel="noopener" aria-label="Open the original" title="Open the original">↗</a>
+    </div>
+
+    <div class="fi-row">
+        <span class="fi-mark">@(Item.IsVideo ? "🎬" : "🖼")</span>
+        <div>
+            <div>@Item.TypeName@(Item.PrettyDuration != null ? $" · {Item.PrettyDuration}" : "")@(Item.HasAudio ? " · 🔊" : "")</div>
+            <div class="fi-dim">@Item.Width×@Item.Height · @Item.PrettySize · #@Item.FileId</div>
+        </div>
+    </div>
+
+    <div class="fi-row">
+        <span class="fi-mark">@(Item.IsTrashed ? "🗑" : Item.IsInbox ? "📥" : "📦")</span>
+        <div>
+            <div>@(Item.IsTrashed ? "In the trash" : Item.IsInbox ? "In the inbox" : "Archived")</div>
+            <div class="fi-dim" title="@Exact(Item.TimeImported)">Imported @RelativeTime.Describe(Item.TimeImported)</div>
+        </div>
+        <span class="ms-auto"></span>
+        @if (Item.IsTrashed)
+        {
+            <button type="button" class="fi-btn" aria-label="Restore" title="Restore" @onclick="() => Br.RestoreAsync(new[] { Item })">↶</button>
+        }
+        else
+        {
+            <button type="button" class="fi-btn @(Item.IsInbox ? "good" : "")" aria-label="@(Item.IsInbox ? "Archive" : "Back to inbox")" title="@(Item.IsInbox ? "Archive" : "Back to inbox")"
+                    @onclick="() => Br.SetArchivedAsync(new[] { Item }, Item.IsInbox)">@(Item.IsInbox ? "✓" : "↩")</button>
+            <button type="button" class="fi-btn bad" aria-label="Delete" title="Delete" @onclick="() => Br.TrashAsync(new[] { Item })">🗑</button>
+        }
+    </div>
+
+    @if (error != null)
+    {
+        <div class="small text-warning mb-2" style="white-space:pre-line;">@error</div>
+    }
+
+    <details class="fi-box">
+        <summary>Known URLs <span class="fi-dim">(@Item.KnownUrls.Count)</span></summary>
+        @foreach (var url in Item.KnownUrls)
+        {
+            <a class="fi-url" href="@url" target="_blank" rel="noreferrer"><b>@Host(url)</b><span class="fi-dim">@url</span></a>
+        }
+        <div class="fi-dim small mt-1">Modified @RelativeTime.Describe(Item.TimeModified)</div>
+    </details>
+
+    @if (Ratings.Count > 0)
+    {
+        <details class="fi-box">
+            <summary>Ratings <span class="fi-dim">(@Ratings.Count(r => IsRated(r)))</span></summary>
+            @foreach (var r in Ratings)
+            {
+                var service = r;
+                object? value = Item.Ratings.GetValueOrDefault(service.Key);
+                <div class="fi-rating">
+                    <span>@service.Name</span>
+                    @if (service.Kind == HydrusRatingKind.Like)
+                    {
+                        <span>
+                            <button type="button" class="@(value is true ? "on" : "")" aria-label="Like" @onclick="() => RateAsync(service, value is true ? null : true)">👍</button>
+                            <button type="button" class="@(value is false ? "on" : "")" aria-label="Dislike" @onclick="() => RateAsync(service, value is false ? null : false)">👎</button>
+                        </span>
+                    }
+                    else if (service.Kind == HydrusRatingKind.Stars)
+                    {
+                        <span>
+                            @for (int i = 1; i <= service.MaxStars; i++)
+                            {
+                                int star = i;
+                                <button type="button" class="fi-star @(value is int have && have >= star ? "lit" : "")" aria-label="@star of @service.MaxStars"
+                                        @onclick="() => RateAsync(service, value is int had && had == star ? null : star)">★</button>
+                            }
+                        </span>
+                    }
+                    else
+                    {
+                        int n = value as int? ?? 0;
+                        <span>
+                            <button type="button" aria-label="One less" disabled="@(n <= 0)" @onclick="() => RateAsync(service, n - 1)">−</button>
+                            <span class="fi-count">@n</span>
+                            <button type="button" aria-label="One more" @onclick="() => RateAsync(service, n + 1)">+</button>
+                        </span>
+                    }
+                </div>
+            }
+        </details>
+    }
+
+    <details class="fi-box">
+        <summary>Notes <span class="fi-dim">(@(notes is null ? "…" : notes.Count))</span></summary>
+        @foreach (var note in notes ?? new())
+        {
+            var name = note.Key;
+            <div class="fi-note">
+                <div class="d-flex align-items-center">
+                    <b>@name</b>
+                    <button type="button" class="ms-auto" aria-label="Edit @name" @onclick="() => EditNote(name)">✎</button>
+                    <button type="button" aria-label="Delete @name" @onclick="() => DeleteNoteAsync(name)">✕</button>
+                </div>
+                <div style="white-space:pre-wrap;">@note.Value</div>
+            </div>
+        }
+        <input class="form-control form-control-sm mt-2" placeholder="note name" aria-label="Note name" @bind="noteName" @bind:event="oninput" />
+        <textarea class="form-control form-control-sm mt-1" rows="3" placeholder="write a note…" aria-label="Note text" @bind="noteText" @bind:event="oninput"></textarea>
+        <button type="button" class="btn btn-sm btn-success mt-1" disabled="@(isSaving || string.IsNullOrWhiteSpace(noteText))" @onclick="SaveNoteAsync">Save note</button>
+    </details>
+
+    <div class="fi-row fi-title">
+        <span class="fi-heading">Tags</span>
+        <button type="button" class="btn btn-sm btn-outline-primary ms-auto" @onclick="() => OnEditTags.InvokeAsync(Item)">Edit</button>
+    </div>
+    @foreach (var svc in Item.TagsByService)
+    {
+        <details class="fi-box" open @key="svc.Key">
+            <summary>@svc.Key <span class="fi-dim">(@svc.Value.Count)</span></summary>
+            <div class="fi-tags">
+                @foreach (var tag in svc.Value.OrderBy(Rank).ThenBy(t => t, StringComparer.OrdinalIgnoreCase))
+                {
+                    var t = tag;
+                    <button type="button" class="@TagColours.Css(t)" title="Add to the search" @onclick="() => OnTag.InvokeAsync(t)">@t</button>
+                }
+            </div>
+        </details>
+    }
+    @if (Item.TagsByService.Count == 0)
+    {
+        <div class="fi-dim">No tags yet.</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public BrowseItem Item { get; set; } = default!;
+    [Parameter] public IReadOnlyList<HydrusRatingService> Ratings { get; set; } = Array.Empty<HydrusRatingService>();
+    [Parameter] public EventCallback<string> OnTag { get; set; }
+    [Parameter] public EventCallback<BrowseItem> OnEditTags { get; set; }
+    [Parameter] public EventCallback<string> OnCopyLink { get; set; }
+
+    /// <summary>Off while the panel is closed, so swiping through files doesn't fetch notes nobody sees.</summary>
+    [Parameter] public bool IsVisible { get; set; }
+
+    private string? loadedFor;
+    private string? shownFor;
+    private Dictionary<string, string>? notes;
+    private string noteName = "note", noteText = "";
+    private bool isSaving;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Item.FileId != shownFor)
+        {
+            shownFor = Item.FileId;
+            notes = null;
+            noteName = "note";
+            noteText = "";
+            error = null;
+        }
+
+        if (!IsVisible || loadedFor == Item.FileId)
+        {
+            return;
+        }
+
+        string id = loadedFor = Item.FileId;
+        var found = await Nanako.App.hydrusApi.GetNotesAsync(id);
+
+        // Another file may be up by the time the answer comes.
+        if (id == Item.FileId)
+        {
+            notes = found ?? new();
+        }
+    }
+
+    // As in Hydrus: who and what first, loose tags after.
+    private static int Rank(string tag) => TagColours.Css(tag) switch
+    {
+        "ns-creator" => 0, "ns-studio" => 1, "ns-series" => 2, "ns-character" => 3, "ns-person" => 4, "ns-none" => 6, "ns-meta" => 7, _ => 5,
+    };
+
+    private bool IsRated(HydrusRatingService service) => Item.Ratings.GetValueOrDefault(service.Key) is { } value && value is not 0;
+
+    private async Task RateAsync(HydrusRatingService service, object? value)
+    {
+        BrowseItem item = Item;
+
+        if (await Nanako.App.hydrusApi.SetRatingAsync(item.Hash, service.Key, value))
+        {
+            item.Ratings[service.Key] = value;
+            error = null;
+        }
+        else
+        {
+            error = "The rating wasn't saved. The API key may lack the 'edit file ratings' permission.\n" + Nanako.App.hydrusApi.LastErrorMessage;
+        }
+    }
+
+    private void EditNote(string name)
+    {
+        noteName = name;
+        noteText = notes?.GetValueOrDefault(name) ?? "";
+    }
+
+    private async Task SaveNoteAsync()
+    {
+        BrowseItem item = Item;
+        string name = noteName.Trim().Length > 0 ? noteName.Trim() : "note", text = noteText;
+        isSaving = true;
+
+        if (!await Nanako.App.hydrusApi.SetNoteAsync(item.Hash, name, text))
+        {
+            error = "The note wasn't saved. The API key may lack the 'edit file notes' permission.\n" + Nanako.App.hydrusApi.LastErrorMessage;
+        }
+        else if (item.FileId == Item.FileId)
+        {
+            (notes ??= new())[name] = text;
+            noteName = "note";
+            noteText = "";
+            error = null;
+        }
+
+        isSaving = false;
+    }
+
+    private async Task DeleteNoteAsync(string name)
+    {
+        BrowseItem item = Item;
+
+        if (!await Nanako.App.hydrusApi.DeleteNoteAsync(item.Hash, name))
+        {
+            error = "The note wasn't deleted. The API key may lack the 'edit file notes' permission.\n" + Nanako.App.hydrusApi.LastErrorMessage;
+        }
+        else if (item.FileId == Item.FileId)
+        {
+            // The text goes back into the box, so Save undoes it.
+            noteName = name;
+            noteText = notes?.GetValueOrDefault(name) ?? "";
+            notes?.Remove(name);
+        }
+    }
+
+    private static string Host(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ? uri.Host.Replace("www.", "") : "link";
+
+    private static string Exact(long? unixSeconds) =>
+        unixSeconds is long s ? DateTimeOffset.FromUnixTimeSeconds(s).ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "";
+}

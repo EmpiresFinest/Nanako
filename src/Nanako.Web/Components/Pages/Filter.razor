@@ -136,7 +136,7 @@
                                 var suggestion = suggestions[i];
                                 var index = i;
                                 <button class="flt-suggest-item @(index == suggestIndex ? "active" : "")" @onclick="() => AddTag(suggestion.Key)">
-                                    <span class="flt-suggest-tag">@suggestion.Key</span>
+                                    <span class="flt-suggest-tag @TagColours.Css(suggestion.Key)">@suggestion.Key</span>
                                     <span class="text-secondary">@suggestion.Value</span>
                                 </button>
                             }

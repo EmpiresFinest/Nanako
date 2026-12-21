@@ -389,6 +389,8 @@ namespace Nanako.Properties
 		public bool BrowseSortAsc { get; set; } = false;   // newest first
 		public int BrowseMaxResults { get; set; } = 2000;  // files loaded at a time
 		public int BrowsePageSize { get; set; } = 100;     // cells added per scroll step
+		public int BrowsePhoneColumns { get; set; } = 3;   // thumbnails per row on a phone
+		public int BrowseThumbSize { get; set; } = 150;    // thumbnail width in px on a wide screen
 
 		// Group results whose tags share a value in this namespace into a single
 		// stack; within a stack files order by their numeric "page:" tag. Hydrus

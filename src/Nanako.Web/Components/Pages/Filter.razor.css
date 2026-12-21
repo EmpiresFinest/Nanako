@@ -349,8 +349,7 @@
 
 .flt-suggest-item .flt-suggest-tag {
     flex: 1 1 auto;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
     white-space: nowrap;
 }
 

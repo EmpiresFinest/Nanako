@@ -1,14 +1,21 @@
-.qb-row {
+.qb {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.qb-tools {
     display: flex;
     gap: 0.4rem;
-    align-items: stretch;
 }
 
 .qb-chips {
     display: flex;
+    flex: 1 0 100%;
     flex-wrap: wrap;
     gap: 0.35rem;
-    margin-top: 0.45rem;
+    min-width: 0;
 }
 
 .qb-chip {
@@ -16,10 +23,10 @@
     align-items: center;
     flex: 0 0 auto;
     max-width: 100%;
-    border: 1px solid rgba(124, 140, 248, 0.45);
+    border: 1px solid var(--hn-border);
     border-radius: 1rem;
-    background: var(--hn-accent-soft);
-    font-size: 0.8rem;
+    background: var(--hn-panel-2);
+    font-size: 0.88rem;
 }
 
 .qb-chip.not {
@@ -29,16 +36,17 @@
 }
 
 .qb-chip.system {
-    border-color: var(--hn-border);
-    background: var(--hn-panel-2);
+    border-color: rgba(227, 168, 87, 0.45);
+    background: rgba(227, 168, 87, 0.12);
 }
 
 .qb-chip button {
     border: none;
     background: transparent;
-    color: inherit;
     padding: 0.2rem 0.3rem;
 }
+
+.qb-chip.not button { color: inherit; }
 
 .qb-text {
     padding-left: 0.65rem !important;
@@ -49,6 +57,7 @@
 
 .qb-x {
     padding-right: 0.6rem !important;
+    color: var(--hn-text);
     opacity: 0.6;
 }
 
@@ -56,21 +65,28 @@
     opacity: 1;
 }
 
-/* One line of chips that scrolls sideways, so the bar never grows over the images. */
+/* Phone: the input gets a row to itself, so there's room to read what it suggests. The
+   buttons share the second row with the chips, which scroll sideways. */
 @media (max-width: 640.98px) {
+    .qb ::deep .tli { flex: 1 1 60%; }
+    .qb-submit { order: 1; }
+    .qb-tools { order: 2; }
+
+    /* The suggestions run on under the search button. */
+    .qb ::deep .tli-suggest { right: -5.2rem; }
+
     .qb-chips {
+        order: 3;
+        flex: 1 1 0;
         flex-wrap: nowrap;
         overflow-x: auto;
         scrollbar-width: none;
     }
 
-    .qb-chip {
-        max-width: 80vw;
-        font-size: 0.85rem;
-    }
+    .qb-chip { max-width: 78vw; }
 
     .qb-chip button {
-        padding-top: 0.32rem;
-        padding-bottom: 0.32rem;
+        padding-top: 0.38rem;
+        padding-bottom: 0.38rem;
     }
 }

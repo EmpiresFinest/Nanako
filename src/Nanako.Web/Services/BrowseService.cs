@@ -31,6 +31,15 @@ namespace Nanako.Web.Services
 			public string FileId { get; set; }
 			public string Hash { get; set; }
 			public string Mime { get; set; } = "";
+
+			/// <summary>Hydrus's short name for the filetype: "jpeg", "animated gif".</summary>
+			public string TypeName { get; set; } = "";
+
+			/// <summary>File extension with its dot.</summary>
+			public string Ext { get; set; } = "";
+
+			/// <summary>Rating service key → bool (like/dislike), int (stars, counter) or null.</summary>
+			public Dictionary<string, object> Ratings { get; } = new Dictionary<string, object>();
 			public int Width { get; set; }
 			public int Height { get; set; }
 			public long SizeBytes { get; set; }
@@ -81,6 +90,14 @@ namespace Nanako.Web.Services
 			{
 				this.Hash = fresh.Hash;
 				this.Mime = fresh.Mime;
+				this.TypeName = fresh.TypeName;
+				this.Ext = fresh.Ext;
+				this.Ratings.Clear();
+
+				foreach (var rating in fresh.Ratings) {
+					this.Ratings[rating.Key] = rating.Value;
+				}
+
 				this.Width = fresh.Width;
 				this.Height = fresh.Height;
 				this.SizeBytes = fresh.SizeBytes;
@@ -385,13 +402,7 @@ namespace Nanako.Web.Services
 		{
 			var tags = new JArray();
 
-			foreach (string raw in (text ?? "").Split(new[] { ',', '\n' }, StringSplitOptions.RemoveEmptyEntries)) {
-				string token = raw.Trim();
-
-				if (token.Length == 0) {
-					continue;
-				}
-
+			foreach (string token in SearchQuery.Split(text)) {
 				string[] orParts = token.Split(new[] { " OR " }, StringSplitOptions.RemoveEmptyEntries)
 					.Select(p => p.Trim())
 					.Where(p => p.Length > 0)
@@ -1047,7 +1058,20 @@ namespace Nanako.Web.Services
 				FileId = (o["file_id"] ?? "").ToString(),
 				Hash = (string)o["hash"] ?? "",
 				Mime = (string)o["mime"] ?? "",
+				Ext = (string)o["ext"] ?? "",
 			};
+
+			item.TypeName = (string)o["filetype_human"] ?? item.Mime;
+
+			if (o["ratings"] is JObject ratings) {
+				foreach (JProperty rating in ratings.Properties()) {
+					item.Ratings[rating.Name] = rating.Value.Type switch {
+						JTokenType.Boolean => (bool)rating.Value,
+						JTokenType.Integer or JTokenType.Float => (int)rating.Value,
+						_ => null,
+					};
+				}
+			}
 
 			item.Width = (int?)o["width"] ?? 0;
 			item.Height = (int?)o["height"] ?? 0;

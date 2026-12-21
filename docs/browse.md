@@ -21,6 +21,8 @@ Type a tag and pick it from the suggestions, which show how many files have each
 - **Drop one** with its ✕. The search runs again, unless that was the last chip.
 - An empty search finds everything.
 
+**＋** adds a filter without typing: file type, date, size, resolution, shape, duration, number of tags, rating, website and more. Tap a file-type chip to change its choices.
+
 If Hydrus can't parse a predicate it answers with HTTP 400, shown as an error above the grid.
 
 The options sit under the search bar, or behind **⚙** on a phone:
@@ -31,6 +33,7 @@ The options sit under the search bar, or behind **⚙** on a phone:
 | File service | Which files to search: your files, the trash, a file repository… |
 | Tag service | Which tags to match against; all known tags by default |
 | Group by namespace | See [comics](#grouping-comics-and-multi-page-posts) |
+| Images per row / Thumbnail size | The size of the grid; phones and wide screens each have their own |
 | Load at a time | How many files to load in one go (default 2,000). A bigger search ends with a **Load more** button |
 
 ## Saved searches
@@ -61,6 +64,10 @@ Tap a thumbnail to open it. A stack steps through its own pages; a single file s
 | Full screen | ⛶ | <kbd>F</kbd> |
 
 **Archive** (or **To inbox**), **Tags**, **Copy link** and **Delete** are at the bottom on a phone, and in the side panel on a wide screen. Tap a tag in the info panel to add it to your search.
+
+**⬇** saves the original file. **➦** hands it to your phone's share sheet, and appears only when Nanako is opened over `https://`.
+
+The info panel shows where a file came from, its ratings, notes and tags. Saving ratings needs the Hydrus API permission **edit file ratings**, and notes need **edit file notes**.
 
 Large images are shown in a smaller version where the screen can't tell the difference, and switch to the original when you zoom in. Videos stream from Hydrus and can be seeked.
 
@@ -101,4 +108,12 @@ Changes reload the affected files from Hydrus right away, so editing a `title:` 
 
 Browse is built to be used one-handed: thumbnails run edge to edge, the search bar stays at the top, and the actions are at the bottom.
 
-To open it like an app, use your browser's menu → **Add to Home screen**. It starts on Browse; long-pressing the icon can offer the archive/delete filter as well. Android only opens it without the address bar when Nanako is reached over `https://`. Over plain `http://` you get a normal shortcut, and **⛶** in the viewer gives you the full screen instead.
+### Installing it as an app
+
+Browsers only install sites opened over `https://`. Then **Install app** appears in Nanako's menu (or use the browser's **Install app** / **Add to Home screen**), and it opens without the address bar.
+
+- **You already use a reverse proxy** (for hydrus-web, say): add Nanako to it. It needs WebSockets allowed.
+- **Tailscale:** its *Serve* feature gives the container an `https://` address on your private network.
+- **No server changes:** in Chrome or Brave, open `chrome://flags/#unsafely-treat-insecure-origin-as-secure` (`brave://` in Brave), enter Nanako's address such as `http://192.168.1.20:5099`, enable it and restart the browser.
+
+Nanako has no login, so keep it on your home network or VPN rather than the open internet.

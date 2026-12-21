@@ -195,8 +195,16 @@ app.MapGet("/img/browse/{fileId:long}", async (long fileId, HttpContext ctx) =>
 });
 
 // Stream a file's FULL bytes for the Browse tab's viewer.
-app.MapGet("/file/browse/{fileId:long}", (long fileId, HttpContext ctx) =>
-    ProxyHydrusFileAsync(fileId.ToString(), ctx));
+// ?download saves it instead, under a proper file name.
+app.MapGet("/file/browse/{fileId:long}", (long fileId, BrowseService browse, HttpContext ctx) =>
+{
+    if (ctx.Request.Query.ContainsKey("download"))
+    {
+        ctx.Response.Headers.ContentDisposition = $"attachment; filename=\"{fileId}{browse.FindItem(fileId.ToString())?.Ext}\"";
+    }
+
+    return ProxyHydrusFileAsync(fileId.ToString(), ctx);
+});
 
 // Media for the archive/delete filter and the Browse viewer. Still images larger than
 // FilterPreviewMaxEdge are served as a downscaled JPEG (a phone on Wi-Fi loads a 2048px
