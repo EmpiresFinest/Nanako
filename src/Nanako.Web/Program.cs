@@ -68,7 +68,6 @@ builder.Services.AddSingleton<CaseTwoReconciler>();
 builder.Services.AddSingleton<SearchLog>();
 builder.Services.AddSingleton<SearchSession>();
 builder.Services.AddSingleton<SettingsService>();
-builder.Services.AddSingleton<TagRenameService>();
 
 // Local AI tagger — singleton so loaded ONNX sessions are cached for the app's life.
 builder.Services.AddSingleton<Nanako.Tagging.ILocalTagger, Nanako.Tagging.OnnxLocalTagger>();

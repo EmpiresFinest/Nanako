@@ -76,8 +76,7 @@ them.
 - **Existing installs (formerly "Hanate"):** your running container and its
   `/mnt/user/appdata/hanate/*` volumes keep working — just point the container
   at the new image name (`ghcr.io/empiresfinest/nanako:latest`) and keep your
-  existing volume mappings. Settings are converted on first start; the dashboard
-  then offers to rename the old status tags in Hydrus.
+  existing volume mappings. No data migration needed.
 - **No GPU required.** Inference runs on CPU (a few seconds per image) — fine for
   a not-found failover.
 - The AI tagger loads `.ort` and `.onnx` models in the Hydrui packaging, so the

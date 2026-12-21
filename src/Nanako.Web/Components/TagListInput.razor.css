@@ -48,3 +48,11 @@
     color: var(--hn-text-dim);
     font-variant-numeric: tabular-nums;
 }
+
+/* Finger-sized rows on a touch screen. */
+@media (pointer: coarse) {
+    .tli-item {
+        padding: 0.65rem 0.75rem;
+        font-size: 0.95rem;
+    }
+}

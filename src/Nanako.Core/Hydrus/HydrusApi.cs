@@ -1564,25 +1564,6 @@ namespace Nanako
 			return allOk;
 		}
 
-		/// <summary>
-		/// Swap one tag for another on many files (up to a few hundred) in a local tag service.
-		/// The add and the delete travel in the same request, so a failure leaves the old tag.
-		/// </summary>
-		public async Task<bool> ReplaceTagAsync(IEnumerable<string> fileHashes, string tagServiceKey, string oldTag, string newTag)
-		{
-			var body = new JObject {
-				["hashes"] = new JArray(fileHashes),
-				["service_keys_to_actions_to_tags"] = new JObject {
-					[tagServiceKey] = new JObject {
-						["0"] = new JArray(newTag),
-						["1"] = new JArray(oldTag),
-					},
-				},
-			};
-
-			return await this.PostRequestAsync("/add_tags/add_tags", body.ToString(Newtonsoft.Json.Formatting.None)) != null;
-		}
-
 		/// <summary>Service keys of the LOCAL tag services — the only ones a delete can act on.</summary>
 		public async Task<HashSet<string>> GetLocalTagServiceKeysAsync()
 		{

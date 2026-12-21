@@ -63,7 +63,7 @@ namespace Nanako.Properties
 		{
 			try {
 				if (File.Exists(FilePath)) {
-					string json = LegacyNames.UpgradeConfig(FilePath, File.ReadAllText(FilePath));
+					string json = File.ReadAllText(FilePath);
 					Settings loaded = JsonConvert.DeserializeObject<Settings>(json);
 
 					if (loaded != null) {
@@ -152,10 +152,6 @@ namespace Nanako.Properties
 		public bool TagSource_Booru { get; set; } = true;
 		public bool TagSource_SearchEngine { get; set; } = false;
 		public bool TagSource_Nanako { get; set; } = true;
-
-		// Set when an older install's settings were converted to the nanako: tag names:
-		// files in Hydrus still carry the old ones until the rename tool has been run.
-		public bool TagRenamePending { get; set; } = false;
 
 		#endregion
 
@@ -367,6 +363,11 @@ namespace Nanako.Properties
 
 		// Last search state (restored on revisit).
 		public string BrowseQuery { get; set; } = "";
+
+		// Search run when Browse is opened with nothing recent on screen. Null = off; an
+		// empty string is a real choice (everything).
+		public string BrowseDefaultQuery { get; set; } = null;
+
 		public string BrowseFileServiceKey { get; set; } = "";
 		public string BrowseTagServiceKey { get; set; } = "";
 		public int BrowseSortType { get; set; } = 2;       // Hydrus enum: 2 = import time

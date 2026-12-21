@@ -169,7 +169,31 @@ namespace Nanako.Web.Services
 		/// <summary>Raised whenever state changes so the page can re-render.</summary>
 		public event Action Changed;
 
-		private void Notify() => this.Changed?.Invoke();
+		private void Notify()
+		{
+			this.lastActivityUtc = DateTime.UtcNow;
+			this.Changed?.Invoke();
+		}
+
+		// The page state is shared by every tab and device, and outlives them. Results used
+		// this recently are left alone when Browse is opened, so a phone reloading the page or
+		// a trip to another tab doesn't lose them.
+		private static readonly TimeSpan KeepResultsFor = TimeSpan.FromMinutes(30);
+		private DateTime lastActivityUtc = DateTime.MinValue;
+
+		/// <summary>Called when the page opens: run the default query unless recent results are up.</summary>
+		public async Task OpenAsync()
+		{
+			string query = Options.Default.BrowseDefaultQuery;
+			bool isRecent = this.items.Count > 0 && DateTime.UtcNow - this.lastActivityUtc < KeepResultsFor;
+
+			if (query == null || this.IsSearching || isRecent) {
+				return;
+			}
+
+			Options.Default.BrowseQuery = query;
+			await this.SearchAsync();
+		}
 
 		/*
 		============================================
@@ -180,14 +204,26 @@ namespace Nanako.Web.Services
 		/// <summary>
 		/// Run the search currently configured in the Browse* settings: get sorted
 		/// file ids, then load metadata progressively in chunks so the grid fills in
-		/// as it arrives.
+		/// as it arrives. A search already running is stopped and replaced.
 		/// </summary>
 		public async Task SearchAsync()
 		{
 			if (this.IsSearching) {
+				this.searchAgain = true;
+				this.StopLoading();
 				return;
 			}
 
+			do {
+				this.searchAgain = false;
+				await this.RunSearchAsync();
+			} while (this.searchAgain);
+		}
+
+		private bool searchAgain;
+
+		private async Task RunSearchAsync()
+		{
 			this.IsSearching = true;
 			this.LastError = null;
 			this.TotalMatches = 0;
@@ -268,6 +304,12 @@ namespace Nanako.Web.Services
 		}
 
 		public void CancelSearch()
+		{
+			this.searchAgain = false;
+			this.StopLoading();
+		}
+
+		private void StopLoading()
 		{
 			try {
 				this.searchCts?.Cancel();

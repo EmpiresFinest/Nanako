@@ -34,15 +34,6 @@ A remote image counts as better only when it wins on at least one enabled rule (
 
 Every one of these tag names can be changed under Settings → Tagging and Settings → AI tagging.
 
-### Upgrading from `hatate:` tags
-
-Before December 2026 these tags started with `hatate:`. When you first start a newer version:
-
-1. **Your settings are converted automatically** — tag names, saved searches and whitelists. The originals are kept next to them as `*.before-rename`.
-2. **Tags on files in Hydrus need one click.** The dashboard shows a notice: press **Check Hydrus**, then **Rename tags**. Each file keeps its tag in the same tag service, only the prefix changes. Until you do, files still tagged `hatate:processing` aren't picked up by the monitor.
-
-If something outside Nanako adds the old tag — a phone shortcut, an import folder, Hydrus Companion — change it there too. You can run the rename again at any time under Settings → Tagging → **Old status tags**.
-
 ## A file's typical journey
 
 1. It's imported into the inbox with no tags.

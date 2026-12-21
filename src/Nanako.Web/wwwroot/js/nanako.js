@@ -288,6 +288,16 @@ window.nanakoTagInput = {
             if (el.dataset.open === "1" && ["ArrowDown", "ArrowUp", "Enter", "Tab"].includes(e.key)) {
                 e.preventDefault();
             }
+
+            // Enter searches: no new line, and on a phone put the keyboard away so the
+            // results are visible.
+            if (el.dataset.submit === "1" && e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+
+                if (el.dataset.picked !== "1" && matchMedia("(pointer: coarse)").matches) {
+                    setTimeout(() => el.blur(), 0);
+                }
+            }
         });
     },
 

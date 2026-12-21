@@ -1,13 +1,26 @@
 @* A comma-separated tag box with Hydrus autocomplete for the tag under the cursor:
    type part of a tag and matching tags appear with their counts. ↓/↑ pick one,
-   Enter or Tab (or a click) puts it in place of what you typed. *@
+   Enter or Tab (or a click) puts it in place of what you typed. With IsQuery it is a
+   search box: "-tag", "a OR b" and system: predicates complete too. With OnSubmit,
+   Enter submits when no suggestion is picked (Shift+Enter for a new line). *@
 @inject IJSRuntime JS
 @implements IDisposable
 
 <div class="tli flex-grow-1">
-    <input @ref="inputRef" class="@InputClass" placeholder="@Placeholder" value="@text" disabled="@Disabled"
-           autocomplete="off" spellcheck="false" data-open="@(suggestions.Count > 0 ? "1" : "0")"
-           @oninput="OnInput" @onkeydown="OnKeyDown" @onblur="Close" />
+    @if (Rows > 1)
+    {
+        <textarea @ref="inputRef" id="@Id" rows="@Rows" class="@InputClass" placeholder="@Placeholder" value="@text" disabled="@Disabled"
+                  autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="@(OnSubmit.HasDelegate ? "search" : null)"
+                  data-open="@(suggestions.Count > 0 ? "1" : "0")" data-picked="@(suggestIndex >= 0 ? "1" : "0")" data-submit="@(OnSubmit.HasDelegate ? "1" : "0")"
+                  @oninput="OnInput" @onkeydown="OnKeyDown" @onblur="Close"></textarea>
+    }
+    else
+    {
+        <input @ref="inputRef" id="@Id" class="@InputClass" placeholder="@Placeholder" value="@text" disabled="@Disabled"
+               autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="@(OnSubmit.HasDelegate ? "search" : null)"
+               data-open="@(suggestions.Count > 0 ? "1" : "0")" data-picked="@(suggestIndex >= 0 ? "1" : "0")" data-submit="@(OnSubmit.HasDelegate ? "1" : "0")"
+               @oninput="OnInput" @onkeydown="OnKeyDown" @onblur="Close" />
+    }
     @if (suggestions.Count > 0)
     {
         <div class="tli-suggest">
@@ -19,7 +32,10 @@
                 <button type="button" class="tli-item @(index == suggestIndex ? "active" : "")"
                         @onmousedown:preventDefault="true" @onclick="() => AcceptAsync(suggestion.Key)">
                     <span class="tli-tag">@suggestion.Key</span>
-                    <span class="tli-count">@suggestion.Value.ToString("N0")</span>
+                    @if (suggestion.Value >= 0)
+                    {
+                        <span class="tli-count">@suggestion.Value.ToString("N0")</span>
+                    }
                 </button>
             }
         </div>
@@ -29,7 +45,14 @@
 @code {
     [Parameter] public string? Value { get; set; }
     [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public EventCallback OnSubmit { get; set; }
+    [Parameter] public string? Id { get; set; }
     [Parameter] public string? Placeholder { get; set; }
+    [Parameter] public int Rows { get; set; } = 1;
+    [Parameter] public bool IsQuery { get; set; }
+
+    /// <summary>System predicates offered in a query, matched on any part.</summary>
+    [Parameter] public IReadOnlyList<string> Predicates { get; set; } = Array.Empty<string>();
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public string InputClass { get; set; } = "form-control form-control-sm font-monospace";
 
@@ -85,12 +108,22 @@
         try
         {
             int caret = await JS.InvokeAsync<int>("nanakoTagInput.caret", inputRef);
-            (int start, int end) = TokenAt(text, caret);
-            string term = text[start..end].Trim();
+            TagToken token = TagToken.At(text, caret, IsQuery);
+            string term = token.Of(text);
 
-            if (term.Length < 2)
+            if (term.Length < 2 || cts.IsCancellationRequested)
             {
                 suggestions = new();
+                return;
+            }
+
+            // Hydrus doesn't list system predicates among its tags, so those come from here.
+            var predicates = MatchPredicates(term);
+
+            if (term.StartsWith("system:", StringComparison.OrdinalIgnoreCase))
+            {
+                suggestions = predicates;
+                tokenStart = token.Start;
                 return;
             }
 
@@ -101,8 +134,8 @@
 
             if (!cts.IsCancellationRequested)
             {
-                suggestions = found.Take(10).ToList();
-                tokenStart = start;
+                suggestions = predicates.Concat(found.Take(10)).ToList();
+                tokenStart = token.Start;
                 StateHasChanged();
             }
         }
@@ -112,6 +145,14 @@
 
     private async Task OnKeyDown(KeyboardEventArgs e)
     {
+        // Enter searches, unless a suggestion is picked. Shift+Enter is a new line.
+        if (e.Key == "Enter" && !e.ShiftKey && suggestIndex < 0 && OnSubmit.HasDelegate)
+        {
+            Close();
+            await OnSubmit.InvokeAsync();
+            return;
+        }
+
         if (suggestions.Count == 0)
         {
             return;
@@ -148,18 +189,9 @@
     /// <summary>Replace the tag being typed with the chosen one.</summary>
     private async Task AcceptAsync(string tag)
     {
-        int start = Math.Min(tokenStart, text.Length);
-        int comma = text.IndexOf(',', start);
-        int end = comma < 0 ? text.Length : comma;
-
-        string before = text[..start].TrimEnd();
-        string after = text[end..];
-        string head = (before.Length > 0 ? before + " " : "") + tag;
-
-        // At the end of the box, leave ", " ready for the next tag.
-        text = head + (after.Length == 0 ? ", " : after);
+        (text, int caret) = TagToken.At(text, tokenStart, IsQuery).Replace(text, tag);
         lastValue = text;
-        pendingCaret = head.Length + (after.Length == 0 ? 2 : 0);
+        pendingCaret = caret;
 
         Close();
         await ValueChanged.InvokeAsync(text);
@@ -172,14 +204,21 @@
         suggestIndex = -1;
     }
 
-    /// <summary>Bounds of the comma-separated entry containing the caret.</summary>
-    private static (int Start, int End) TokenAt(string value, int caret)
+    private List<KeyValuePair<string, int>> MatchPredicates(string term)
     {
-        caret = Math.Clamp(caret, 0, value.Length);
-        int start = caret == 0 ? 0 : value.LastIndexOf(',', caret - 1) + 1;
-        int comma = value.IndexOf(',', caret);
+        // "sys" lists them all; "system:file" or "system:size" narrows on any word after it.
+        string wanted = term.StartsWith("system:", StringComparison.OrdinalIgnoreCase) ? term[7..].Trim() : string.Empty;
 
-        return (start, comma < 0 ? value.Length : comma);
+        if (!IsQuery || (wanted.Length == 0 && !"system:".StartsWith(term, StringComparison.OrdinalIgnoreCase)))
+        {
+            return new();
+        }
+
+        return Predicates
+            .Where(p => !string.Equals(p, term, StringComparison.OrdinalIgnoreCase)
+                && p[7..].Contains(wanted, StringComparison.OrdinalIgnoreCase))
+            .Select(p => new KeyValuePair<string, int>(p, -1))
+            .ToList();
     }
 
     public void Dispose()

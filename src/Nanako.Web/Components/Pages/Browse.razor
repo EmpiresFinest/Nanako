@@ -21,9 +21,21 @@
         <div class="row g-2">
             <div class="col-lg-7">
                 <label class="form-label small fw-bold" for="br-query">Query (comma or newline separated)</label>
-                <textarea id="br-query" class="form-control form-control-sm font-monospace" rows="2"
-                          placeholder="e.g. reaction:*, system:filetype = image, system:filesize &lt; 5MB"
-                          value="@Opt.Default.BrowseQuery" @onchange="@(e => SaveString(v => Opt.Default.BrowseQuery = v, e, trim: false))"></textarea>
+                <TagListInput Id="br-query" Rows="2" IsQuery="true" Predicates="predicateExamples"
+                              Placeholder="e.g. reaction:*, system:filetype = image, system:filesize < 5MB"
+                              TagServiceKey="@Opt.Default.BrowseTagServiceKey"
+                              Value="@Opt.Default.BrowseQuery" ValueChanged="@(v => Opt.Default.BrowseQuery = v)" OnSubmit="Search" />
+                <div class="form-text">
+                    @if (Opt.Default.BrowseDefaultQuery is { } opensWith)
+                    {
+                        <text>Browse opens with <code>@(string.IsNullOrWhiteSpace(opensWith) ? "everything" : opensWith)</code> ·</text>
+                        <button class="btn btn-link btn-sm p-0 align-baseline" @onclick="() => SetDefaultQuery(null)">turn off</button>
+                    }
+                    @if (!IsDefaultQuery)
+                    {
+                        <button class="btn btn-link btn-sm p-0 align-baseline" @onclick="() => SetDefaultQuery(Opt.Default.BrowseQuery)">Open Browse with this query</button>
+                    }
+                </div>
             </div>
             <div class="col-lg-3">
                 <label class="form-label small fw-bold" for="br-predicate">Insert system predicate</label>
@@ -651,6 +663,12 @@ else if (!Br.IsSearching)
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        // Not in OnInitialized: that also runs while the page is being prerendered.
+        if (firstRender)
+        {
+            _ = Br.OpenAsync();
+        }
+
         if (viewerNeedsFocus && Br.ViewerItem != null)
         {
             viewerNeedsFocus = false;
@@ -658,10 +676,23 @@ else if (!Br.IsSearching)
         }
     }
 
+    private static bool IsDefaultQuery =>
+        Opt.Default.BrowseDefaultQuery is { } query && query == CleanQuery(Opt.Default.BrowseQuery);
+
+    // Autocomplete leaves ", " behind for the next tag.
+    private static string CleanQuery(string? query) => (query ?? "").Trim().TrimEnd(',').TrimEnd();
+
+    private void SetDefaultQuery(string? query)
+    {
+        Opt.Default.BrowseDefaultQuery = query is null ? null : CleanQuery(query);
+        Opt.Default.Save();
+    }
+
     // Fire-and-forget so the grid fills in progressively; the service raises Changed.
     private void Search()
     {
         shareResultUrl = null;
+        Opt.Default.Save();
         _ = Br.SearchAsync();
         viewerNeedsFocus = false;
     }
@@ -816,14 +847,14 @@ else if (!Br.IsSearching)
             return;
         }
 
-        string query = (Opt.Default.BrowseQuery ?? "").TrimEnd();
+        string query = CleanQuery(Opt.Default.BrowseQuery);
         Opt.Default.BrowseQuery = query.Length == 0 ? predicate : query + ", " + predicate;
         Opt.Default.Save();
     }
 
     private void AddTagToQuery(string tag)
     {
-        string query = (Opt.Default.BrowseQuery ?? "").TrimEnd();
+        string query = CleanQuery(Opt.Default.BrowseQuery);
         Opt.Default.BrowseQuery = query.Length == 0 ? tag : query + ", " + tag;
         Opt.Default.Save();
         Br.CloseViewer();

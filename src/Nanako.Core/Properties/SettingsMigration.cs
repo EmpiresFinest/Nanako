@@ -13,7 +13,7 @@ namespace Nanako.Properties
 	/// <c>&lt;setting name="X"&gt;</c> onto the matching property of the new JSON
 	/// <see cref="Settings"/> by name, converting the string value to the
 	/// property's type. The property names were deliberately kept identical, so
-	/// the mapping is reflection-driven; <see cref="LegacyNames"/> covers what was renamed.
+	/// the mapping is 1:1 and reflection-driven (no hand-maintained table).
 	///
 	/// Proven against the user's real config in tools/Nanako.Proof (50 settings
 	/// migrated, search pipeline verified end to end).
@@ -42,13 +42,13 @@ namespace Nanako.Properties
 					continue;
 				}
 
-				PropertyInfo prop = type.GetProperty(LegacyNames.RenameSetting(name), BindingFlags.Public | BindingFlags.Instance);
+				PropertyInfo prop = type.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
 
 				if (prop == null || !prop.CanWrite) {
 					continue;
 				}
 
-				string raw = LegacyNames.RenameTags(setting.Element("value")?.Value);
+				string raw = setting.Element("value")?.Value;
 
 				try {
 					prop.SetValue(target, ConvertValue(prop.PropertyType, raw));

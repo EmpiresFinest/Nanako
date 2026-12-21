@@ -16,6 +16,10 @@ Enter tags separated by commas or new lines. Hydrus's own search syntax passes s
 | `series:metroid OR series:zelda` | Files with either tag (an OR group inside one entry) |
 | `system:inbox`, `system:filesize > 10MB` | System predicates |
 
+The query box autocompletes as you type: matching tags with how many files have each, and the common `system:` predicates once you type `system:`. It works inside `-tag` and `a OR b` too. Pick with <kbd>↓</kbd> / <kbd>↑</kbd> and <kbd>Enter</kbd>, or tap. <kbd>Enter</kbd> with nothing picked searches; <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line.
+
+**Open Browse with this query** makes the current query the one that runs when you open the page. Results you've used in the last 30 minutes are kept instead, so coming back from another page, or reloading on a phone, doesn't lose your place.
+
 **Insert system predicate** appends common predicates to the query. If Hydrus can't parse a predicate it answers with HTTP 400, shown as an error above the grid.
 
 | Option | Meaning |

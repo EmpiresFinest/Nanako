@@ -53,7 +53,6 @@ Which boorus a match may come from, in order of preference — the top source wi
 | Remove the "processing" tag after sending | on (`nanako:processing`) | Applies to dashboard sends — the monitor always clears it. This tag is also the monitor's queue tag |
 | Tag whitelist | off | Keep only listed tags: `namespace:*`, `namespace:value` or a bare `value`, one per line. An enabled but empty whitelist keeps nothing |
 | Ignored tags | — | Exact tags dropped from every result |
-| Old status tags | — | Renames `hatate:` tags left on files in Hydrus. See [Upgrading](tags-and-services.md#upgrading-from-hatate-tags) |
 
 ## Automation
 
