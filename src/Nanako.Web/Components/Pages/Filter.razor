@@ -62,6 +62,10 @@
                         <span class="flt-stamp archive">ARCHIVE</span>
                         <span class="flt-stamp delete">DELETE</span>
                         <span class="flt-stamp skip">SKIP</span>
+                        @if (Flt.DecidedCount > 0)
+                        {
+                            <span class="flt-stamp undo">UNDO</span>
+                        }
                     </div>
 
                     <div class="flt-badges">
@@ -317,7 +321,7 @@
 
         <div class="flt-bottom">
             <button class="flt-btn delete" title="Delete (← or D)" @onclick="() => DecideAsync(Decision.Delete)" disabled="@(!CanDecide)"><b>✕</b><span>Delete</span></button>
-            <button class="flt-btn" title="Undo (Z)" @onclick="Undo" disabled="@(Flt.DecidedCount == 0 || Flt.IsCommitting)"><b>↶</b><span>Undo</span></button>
+            <button class="flt-btn" title="Undo (↓ or Z)" @onclick="Undo" disabled="@(Flt.DecidedCount == 0 || Flt.IsCommitting)"><b>↶</b><span>Undo</span></button>
             <button class="flt-btn" title="Skip (↑ or S)" @onclick="() => DecideAsync(Decision.Skip)" disabled="@(!CanDecide)"><b>↑</b><span>Skip</span></button>
             <button class="flt-btn archive" title="Archive (→ or A)" @onclick="() => DecideAsync(Decision.Archive)" disabled="@(!CanDecide)"><b>✓</b><span>Archive</span></button>
         </div>
@@ -403,7 +407,7 @@ else
     <p class="text-secondary small mb-3">
         Hydrus-style inbox triage that works on a phone. Files come up one at a time:
         <strong>swipe right</strong> (→ or A) to archive, <strong>swipe left</strong> (← or D) to delete,
-        <strong>swipe up</strong> (↑ or S) to skip, <strong>Z</strong> to undo. Tag as you go in the side panel.
+        <strong>swipe up</strong> (↑ or S) to skip, <strong>swipe down</strong> (↓ or Z) to undo. Tag as you go in the side panel.
         Decisions and tags are only queued — nothing is written to Hydrus until you press <strong>Commit</strong>,
         and deleted files go to the Hydrus trash.
     </p>
@@ -677,7 +681,12 @@ else
 
         await InvokeAsync(() =>
         {
-            if (CanDecide)
+            if (action == "undo")
+            {
+                accepted = !deciding && Flt.DecidedCount > 0 && !Flt.IsCommitting;
+                Undo();
+            }
+            else if (CanDecide)
             {
                 accepted = Flt.Decide(ToDecision(action));
             }
@@ -749,7 +758,7 @@ else
             case "ArrowRight": case "a": case "A": await DecideAsync(Decision.Archive); break;
             case "ArrowLeft": case "d": case "D": case "Delete": await DecideAsync(Decision.Delete); break;
             case "ArrowUp": case "s": case "S": await DecideAsync(Decision.Skip); break;
-            case "z": case "Z": case "Backspace": Undo(); break;
+            case "ArrowDown": case "z": case "Z": case "Backspace": Undo(); break;
             case "i": case "I": showInfo = !showInfo; break;
             case "t": case "T": FocusTags(); break;
             case "g": case "G": await ScanAi(); break;

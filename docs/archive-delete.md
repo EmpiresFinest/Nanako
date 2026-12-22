@@ -26,7 +26,7 @@ Press **Start filter**. Files already in the Hydrus trash are never included.
 | Archive | Swipe right | <kbd>→</kbd> or <kbd>A</kbd> | ✓ Archive |
 | Delete | Swipe left | <kbd>←</kbd>, <kbd>D</kbd> or <kbd>Delete</kbd> | ✕ Delete |
 | Skip | Swipe up | <kbd>↑</kbd> or <kbd>S</kbd> | ↑ Skip |
-| Undo | — | <kbd>Z</kbd> or <kbd>Backspace</kbd> | ↶ Undo |
+| Undo the last decision | Swipe down | <kbd>↓</kbd>, <kbd>Z</kbd> or <kbd>Backspace</kbd> | ↶ Undo |
 | Previous / next page of a comic | ‹ › | <kbd>,</kbd> / <kbd>.</kbd> | |
 | Jump to the tag box | 🏷 | <kbd>T</kbd> | |
 | Queue a [quick tag](#quick-tags) | — | its key, e.g. <kbd>PgDn</kbd> | |
@@ -36,7 +36,7 @@ Press **Start filter**. Files already in the Hydrus trash are never included.
 | Review and commit | Commit | <kbd>Enter</kbd> | |
 | Leave (decisions are kept) | ✕ | <kbd>Esc</kbd> | |
 
-The card follows your finger and shows ARCHIVE, DELETE or SKIP as you drag; let go before the threshold and it snaps back. Dragging with a mouse works on desktop too.
+The card follows your finger and shows ARCHIVE, DELETE, SKIP or UNDO as you drag; let go before the threshold and it snaps back. Dragging with a mouse works on desktop too.
 
 - **Archive** takes the file out of the inbox.
 - **Delete** sends it to the Hydrus trash.

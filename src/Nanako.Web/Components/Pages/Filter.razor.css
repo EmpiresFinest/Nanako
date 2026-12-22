@@ -138,7 +138,7 @@
     -webkit-user-drag: none;
 }
 
-/* Decision stamps fade in with the drag distance (--archive/--delete/--skip set by JS). */
+/* Decision stamps fade in with the drag distance (--archive/--delete/--skip/--undo set by JS). */
 .flt-stamp {
     position: absolute;
     top: 12%;
@@ -155,6 +155,8 @@
 .flt-stamp.archive { left: 8%; color: #3ddc84; transform: rotate(-14deg); opacity: var(--archive, 0); }
 .flt-stamp.delete { right: 8%; color: #ff5c5c; transform: rotate(14deg); opacity: var(--delete, 0); }
 .flt-stamp.skip { left: 50%; top: auto; bottom: 14%; color: #cfd5de; transform: translateX(-50%); opacity: var(--skip, 0); }
+
+.flt-stamp.undo { left: 50%; color: #ffc861; transform: translateX(-50%); opacity: var(--undo, 0); }
 
 .flt-badges {
     position: absolute;

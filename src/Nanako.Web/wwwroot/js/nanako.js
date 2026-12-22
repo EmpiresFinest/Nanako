@@ -66,11 +66,12 @@ window.nanakoSwipe = (function () {
     function setStamps(card, dx, dy, width, height) {
         const horizontal = Math.abs(dx) >= Math.abs(dy);
         const side = Math.min(1, Math.abs(dx) / (width * 0.2));
-        const up = Math.min(1, Math.max(0, -dy) / (height * 0.16));
+        const vertical = Math.min(1, Math.abs(dy) / (height * 0.16));
 
         card.style.setProperty("--archive", horizontal && dx > 0 ? side : 0);
         card.style.setProperty("--delete", horizontal && dx < 0 ? side : 0);
-        card.style.setProperty("--skip", !horizontal && dy < 0 ? up : 0);
+        card.style.setProperty("--skip", !horizontal && dy < 0 ? vertical : 0);
+        card.style.setProperty("--undo", !horizontal && dy > 0 ? vertical : 0);
     }
 
     function reset(card, animate) {
@@ -81,6 +82,7 @@ window.nanakoSwipe = (function () {
         card.style.setProperty("--archive", 0);
         card.style.setProperty("--delete", 0);
         card.style.setProperty("--skip", 0);
+        card.style.setProperty("--undo", 0);
     }
 
     function flyOut(card, action) {
@@ -91,7 +93,7 @@ window.nanakoSwipe = (function () {
             }
 
             const x = action === "archive" ? "130vw" : action === "delete" ? "-130vw" : "0px";
-            const y = action === "skip" ? "-120vh" : "0px";
+            const y = action === "skip" ? "-120vh" : action === "undo" ? "120vh" : "0px";
             const rotate = action === "archive" ? 18 : action === "delete" ? -18 : 0;
 
             card.__flying = true;
@@ -158,8 +160,8 @@ window.nanakoSwipe = (function () {
                 if (e.type === "pointerup") {
                     if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > Math.max(70, width * 0.2)) {
                         action = dx > 0 ? "archive" : "delete";
-                    } else if (-dy > Math.max(70, height * 0.16) && Math.abs(dy) > Math.abs(dx)) {
-                        action = "skip";
+                    } else if (Math.abs(dy) > Math.max(70, height * 0.16) && Math.abs(dy) > Math.abs(dx)) {
+                        action = dy < 0 ? "skip" : "undo";
                     }
                 }
 
