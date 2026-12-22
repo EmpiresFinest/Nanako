@@ -488,8 +488,11 @@
     line-height: 1;
 }
 
-.flt-have button:hover,
-.flt-have button:focus-visible {
+/* The tag has its namespace's colour; its button stays neutral. */
+.flt-have:not(.removing) button { color: var(--hn-text); }
+
+.flt-have:not(.removing) button:hover,
+.flt-have:not(.removing) button:focus-visible {
     opacity: 1;
     color: #ff8a8a;
 }
