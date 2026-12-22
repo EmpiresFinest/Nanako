@@ -17,7 +17,7 @@ namespace Nanako.Web.Services
 			["ArrowLeft"] = "delete", ["d"] = "delete", ["Delete"] = "delete",
 			["ArrowUp"] = "skip", ["s"] = "skip",
 			["ArrowDown"] = "undo", ["z"] = "undo", ["Backspace"] = "undo",
-			["i"] = "info", ["t"] = "jump to the tag box",
+			["f"] = "favorite", ["i"] = "info", ["t"] = "jump to the tag box",
 			["g"] = "local AI scan", ["l"] = "LLM scan",
 			["."] = "next comic page", ["PageDown"] = "next comic page",
 			[","] = "previous comic page", ["PageUp"] = "previous comic page",

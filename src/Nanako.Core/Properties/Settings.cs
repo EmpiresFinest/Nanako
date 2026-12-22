@@ -438,6 +438,10 @@ namespace Nanako.Properties
 		// service, then the main destination tag service.
 		public string FilterTagServiceKey { get; set; } = "";
 
+		// Like/dislike rating service the filter's favorite button sets. Empty = the one
+		// whose name says "fav", else the first.
+		public string FilterFavoriteServiceKey { get; set; } = "";
+
 		// Remove the workflow status tags (ProcessingTag / NotfoundTag) from files the
 		// filter archives - a triaged file has left the tagging queue.
 		public bool FilterRemoveStatusTagsOnArchive { get; set; } = false;

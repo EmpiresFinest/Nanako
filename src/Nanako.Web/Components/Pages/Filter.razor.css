@@ -511,6 +511,11 @@
     border-top: 1px solid var(--hn-border);
 }
 
+.flt-bottom.with-favorite {
+    grid-template-columns: 1.2fr 1fr 1fr 1fr 1.2fr;
+    gap: 0.4rem;
+}
+
 .flt-btn {
     height: 3.6rem;
     display: flex;
@@ -529,6 +534,8 @@
 .flt-btn span { font-size: 0.72rem; letter-spacing: 0.03em; }
 .flt-btn.delete { border-color: rgba(255, 92, 92, 0.45); color: #ff7b7b; }
 .flt-btn.archive { border-color: rgba(61, 220, 132, 0.45); color: #5fe39a; }
+.flt-btn.favorite { color: #ff8fb8; }
+.flt-btn.favorite.on { border-color: #ff8fb8; background: rgba(255, 105, 160, 0.2); }
 .flt-btn:active:not(:disabled) { transform: scale(0.97); }
 .flt-btn:disabled { opacity: 0.35; }
 

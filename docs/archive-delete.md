@@ -27,6 +27,7 @@ Press **Start filter**. Files already in the Hydrus trash are never included.
 | Delete | Swipe left | <kbd>←</kbd>, <kbd>D</kbd> or <kbd>Delete</kbd> | ✕ Delete |
 | Skip | Swipe up | <kbd>↑</kbd> or <kbd>S</kbd> | ↑ Skip |
 | Undo the last decision | Swipe down | <kbd>↓</kbd>, <kbd>Z</kbd> or <kbd>Backspace</kbd> | ↶ Undo |
+| [Favorite](#favorites) | — | <kbd>F</kbd> | ♡ Favorite |
 | Previous / next page of a comic | ‹ › | <kbd>,</kbd> / <kbd>.</kbd> | |
 | Jump to the tag box | 🏷 | <kbd>T</kbd> | |
 | Queue a [quick tag](#quick-tags) | — | its key, e.g. <kbd>PgDn</kbd> | |
@@ -100,6 +101,14 @@ Under **AI options** in the panel:
 
 It only touches archived files, only tags they actually carry, and only **local** tag services. The commit sheet tells you how many files it will affect.
 
+## Favorites
+
+**♡ Favorite** (<kbd>F</kbd>) marks the card on screen as a favorite, and pressing it again takes that back. Then decide as usual: it doesn't archive the file by itself. A filled ♥ also shows on files that are already favorites. On a comic card it applies to every page.
+
+It's queued like everything else and saved on Commit. Cards you delete are never made favorites.
+
+In Hydrus a favorite is a *like* in a like/dislike rating service. Nanako uses the one with "fav" in its name; if you have several, choose under *While filtering* on the start page. The button is hidden if you have none. The API key needs the **edit file ratings** permission, and Nanako tells you when it's missing.
+
 ## Nothing is written until you commit
 
 Just like in Hydrus, decisions are only **queued**. Press **Commit** at the top right whenever you like — you don't have to finish the queue first:
@@ -110,7 +119,7 @@ Just like in Hydrus, decisions are only **queued**. Press **Commit** at the top 
 
 Committed cards leave the queue and anything you haven't reviewed stays, so you can commit in chunks. Deleted files go to the Hydrus **trash** with the reason *Deleted in Nanako's archive/delete filter*, and can be restored in Hydrus until the trash is emptied.
 
-Changed your mind? Leave the filter (✕) and press **Undo last commit** on the start page: archived files go back to the inbox and deleted files are restored from the trash. Tags that commit wrote stay — remove those in [Browse](browse.md#managing-tags) if you need to.
+Changed your mind? Leave the filter (✕) and press **Undo last commit** on the start page: archived files go back to the inbox and deleted files are restored from the trash. Tags and favorites that commit wrote stay — remove those in [Browse](browse.md#managing-tags) if you need to.
 
 ## Using it on a phone
 

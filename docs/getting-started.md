@@ -50,6 +50,8 @@ The container listens on port 8080; the host port (5099 above) is up to you. Nan
 | Import and edit URLs | Associating source URLs, and Case 2 sends |
 | Import and delete files | Archiving and deleting in Browse and the archive/delete filter |
 | Manage file relationships | Flagging Case 2 duplicates |
+| Edit file ratings | Favorites in the archive/delete filter, ratings in Browse |
+| Edit file notes | Notes in Browse |
 
 Granting every permission is the simplest option for a single-user setup.
 

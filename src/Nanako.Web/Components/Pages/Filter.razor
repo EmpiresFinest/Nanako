@@ -319,9 +319,16 @@
             </aside>
         </div>
 
-        <div class="flt-bottom">
+        <div class="flt-bottom @(Flt.FavoriteService is null ? "" : "with-favorite")">
             <button class="flt-btn delete" title="Delete (← or D)" @onclick="() => DecideAsync(Decision.Delete)" disabled="@(!CanDecide)"><b>✕</b><span>Delete</span></button>
             <button class="flt-btn" title="Undo (↓ or Z)" @onclick="Undo" disabled="@(Flt.DecidedCount == 0 || Flt.IsCommitting)"><b>↶</b><span>Undo</span></button>
+            @if (Flt.FavoriteService is { } favorites)
+            {
+                bool isFavorite = Flt.IsFavorite(unit);
+                <button class="flt-btn favorite @(isFavorite ? "on" : "")" aria-pressed="@(isFavorite ? "true" : "false")"
+                        title="@(isFavorite ? "Remove from" : "Add to") @favorites.Name (F)" @onclick="ToggleFavoriteAsync"
+                        disabled="@(unit is null || Flt.IsCommitting)"><b>@(isFavorite ? "♥" : "♡")</b><span>Favorite</span></button>
+            }
             <button class="flt-btn" title="Skip (↑ or S)" @onclick="() => DecideAsync(Decision.Skip)" disabled="@(!CanDecide)"><b>↑</b><span>Skip</span></button>
             <button class="flt-btn archive" title="Archive (→ or A)" @onclick="() => DecideAsync(Decision.Archive)" disabled="@(!CanDecide)"><b>✓</b><span>Archive</span></button>
         </div>
@@ -348,6 +355,14 @@
                         @if (Flt.UntaggedFileCount > 0)
                         {
                             <li><strong>@Flt.UntaggedFileCount</strong> file(s) lose a tag you removed</li>
+                        }
+                        @if (Flt.FavoriteFileCount > 0)
+                        {
+                            <li><strong>@Flt.FavoriteFileCount</strong> file(s) added to favorites</li>
+                        }
+                        @if (Flt.UnfavoriteFileCount > 0)
+                        {
+                            <li><strong>@Flt.UnfavoriteFileCount</strong> file(s) removed from favorites</li>
                         }
                         @if (statusFiles > 0)
                         {
@@ -547,6 +562,21 @@ else
                         }
                     </select>
                     <div class="form-text">AI suggestions always go to the AI tag service instead.</div>
+                    @if (Flt.FavoriteServices.Count > 0)
+                    {
+                        <label class="form-label small fw-bold mt-3" for="flt-favorites">♥ Favorite button sets</label>
+                        <select id="flt-favorites" class="form-select form-select-sm" value="@Flt.FavoriteService?.Key"
+                                @onchange="@(e => SaveString(v => Opt.Default.FilterFavoriteServiceKey = v, e))">
+                            @foreach (var service in Flt.FavoriteServices)
+                            {
+                                <option value="@service.Key">@service.Name</option>
+                            }
+                        </select>
+                        @if (!Flt.CanFavorite)
+                        {
+                            <div class="form-text text-warning">@NoRatingPermission</div>
+                        }
+                    }
                 </div>
                 <div class="col-md-7">
                     <div class="form-check">
@@ -625,6 +655,7 @@ else
         // Best effort: the pickers are convenience, the page works without them.
         try { fileServices = await Nanako.App.hydrusApi.GetFileServicesAsync(); } catch { }
         try { tagServices = await Nanako.App.hydrusApi.GetTagServicesAsync(); } catch { }
+        try { await Flt.LoadFavoriteServicesAsync(); } catch { }
     }
 
     private async void OnChanged() => await InvokeAsync(StateHasChanged);
@@ -759,6 +790,7 @@ else
             case "ArrowLeft": case "d": case "D": case "Delete": await DecideAsync(Decision.Delete); break;
             case "ArrowUp": case "s": case "S": await DecideAsync(Decision.Skip); break;
             case "ArrowDown": case "z": case "Z": case "Backspace": Undo(); break;
+            case "f": case "F": await ToggleFavoriteAsync(); break;
             case "i": case "I": showInfo = !showInfo; break;
             case "t": case "T": FocusTags(); break;
             case "g": case "G": await ScanAi(); break;
@@ -768,6 +800,32 @@ else
             case "Enter": OpenCommit(); break;
             case "Escape": Pause(); break;
         }
+    }
+
+    private const string NoRatingPermission =
+        "Nanako's Hydrus API key isn't allowed to edit ratings. In Hydrus: services → review services → client api, edit the key and tick \"edit file ratings\".";
+
+    private async Task ToggleFavoriteAsync()
+    {
+        if (Flt.FavoriteService is null)
+        {
+            return;
+        }
+
+        // Better to say so now than after a whole session of favorites. Look again first,
+        // in case the permission has been granted since.
+        if (!Flt.CanFavorite)
+        {
+            await Flt.LoadFavoriteServicesAsync();
+
+            if (!Flt.CanFavorite)
+            {
+                await JS.InvokeVoidAsync("alert", NoRatingPermission);
+                return;
+            }
+        }
+
+        Flt.ToggleFavorite(Flt.Current);
     }
 
     /* ----- tagging ----- */

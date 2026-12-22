@@ -1621,6 +1621,31 @@ namespace Nanako
 			return await this.PostRequestAsync("/edit_ratings/set_rating", body.ToString(Newtonsoft.Json.Formatting.None)) != null;
 		}
 
+		/// <summary>Give many files the same rating (batched). False if any batch failed.</summary>
+		public Task<bool> SetRatingAsync(IEnumerable<string> fileHashes, string serviceKey, bool? rating)
+		{
+			return this.PostHashBatchesAsync("/edit_ratings/set_rating", fileHashes, new JObject {
+				["rating_service_key"] = serviceKey,
+				["rating"] = rating,
+			});
+		}
+
+		/// <summary>Whether the API key may edit ratings. Null when Hydrus didn't say.</summary>
+		public async Task<bool?> CanEditRatingsAsync()
+		{
+			const int EDIT_RATINGS = 9;
+			string json = await this.GetRequestAsync("/verify_access_key");
+
+			if (string.IsNullOrEmpty(json)) {
+				return null;
+			}
+
+			JObject access = JObject.Parse(json);
+
+			return (bool?)access["permits_everything"] == true
+				|| (access["basic_permissions"] is JArray granted && granted.Any(p => (int)p == EDIT_RATINGS));
+		}
+
 		/// <summary>A file's notes, name to text. Null when Hydrus didn't answer.</summary>
 		public async Task<Dictionary<string, string>> GetNotesAsync(string fileId)
 		{

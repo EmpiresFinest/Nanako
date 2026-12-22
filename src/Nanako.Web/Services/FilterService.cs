@@ -64,6 +64,9 @@ namespace Nanako.Web.Services
 			/// <summary>Existing tags queued for removal from every file of this card that has them.</summary>
 			public List<string> RemovedTags { get; } = new List<string>();
 
+			/// <summary>Queued: make this card a favorite (true) or stop it being one (false).</summary>
+			public bool? FavoriteChange { get; set; }
+
 			public bool HasTagChanges => this.PendingTags.Count > 0 || this.RemovedTags.Count > 0;
 
 			public bool IsRemoved(string tag) => this.RemovedTags.Contains(tag, StringComparer.OrdinalIgnoreCase);
@@ -143,7 +146,14 @@ namespace Nanako.Web.Services
 
 		/// <summary>True when a Commit would write something (a decision or a queued tag change).</summary>
 		public bool HasPendingWrites =>
-			this.units.Any(u => u.Decision == Decision.Archive || u.Decision == Decision.Delete || u.HasTagChanges);
+			this.units.Any(u => u.Decision == Decision.Archive || u.Decision == Decision.Delete || u.HasTagChanges || u.FavoriteChange != null);
+
+		/// <summary>Files that would become, or stop being, a favorite on Commit.</summary>
+		public int FavoriteFileCount => this.CountFavorites(true);
+		public int UnfavoriteFileCount => this.CountFavorites(false);
+
+		private int CountFavorites(bool favorite) =>
+			this.units.Where(u => u.Decision != Decision.Delete && u.FavoriteChange == favorite).Sum(u => u.Files.Count);
 
 		/// <summary>Raised whenever state changes so the page can re-render.</summary>
 		public event Action Changed;
@@ -519,6 +529,84 @@ namespace Nanako.Web.Services
 
 		/*
 		============================================
+		Favorites (a like/dislike rating in Hydrus)
+		============================================
+		*/
+
+		/// <summary>The like/dislike rating services a favorite can go to.</summary>
+		public IReadOnlyList<HydrusRatingService> FavoriteServices { get; private set; } = Array.Empty<HydrusRatingService>();
+
+		/// <summary>False when the API key isn't allowed to edit ratings.</summary>
+		public bool CanFavorite { get; private set; } = true;
+
+		public HydrusRatingService FavoriteService =>
+			this.FavoriteServices.FirstOrDefault(s => s.Key == Options.Default.FilterFavoriteServiceKey)
+			?? this.FavoriteServices.FirstOrDefault(s => s.Name.Contains("fav", StringComparison.OrdinalIgnoreCase))
+			?? this.FavoriteServices.FirstOrDefault();
+
+		public async Task LoadFavoriteServicesAsync()
+		{
+			this.FavoriteServices = (await App.hydrusApi.GetRatingServicesAsync())
+				.Where(s => s.Kind == HydrusRatingKind.Like)
+				.ToList();
+			this.CanFavorite = await App.hydrusApi.CanEditRatingsAsync() ?? true;
+			this.Notify();
+		}
+
+		/// <summary>Whether a card is a favorite, counting what's queued. A stack is one when all its files are.</summary>
+		public bool IsFavorite(FilterUnit unit) => unit != null && (unit.FavoriteChange ?? this.IsFavoriteInHydrus(unit));
+
+		private bool IsFavoriteInHydrus(FilterUnit unit)
+		{
+			string key = this.FavoriteService?.Key;
+
+			return key != null && unit.Files.All(f => f.Ratings.TryGetValue(key, out object value) && value is true);
+		}
+
+		/// <summary>Queue a card as a favorite, or the reverse. Applies to every file of a stack.</summary>
+		public void ToggleFavorite(FilterUnit unit)
+		{
+			if (this.IsCommitting || unit == null || this.FavoriteService == null) {
+				return;
+			}
+
+			bool wanted = !this.IsFavorite(unit);
+			unit.FavoriteChange = wanted == this.IsFavoriteInHydrus(unit) ? null : wanted;
+			this.Notify();
+		}
+
+		/// <summary>Write the queued favorites of decided cards that aren't being deleted. Null when fine.</summary>
+		private async Task<string> WriteFavoritesAsync()
+		{
+			string key = this.FavoriteService?.Key;
+			bool ok = true;
+
+			foreach (bool favorite in new[] { true, false }) {
+				var files = this.units
+					.Take(this.Index)
+					.Where(u => u.Decision != Decision.Delete && u.FavoriteChange == favorite)
+					.SelectMany(u => u.Files)
+					.ToList();
+
+				if (files.Count == 0) {
+					continue;
+				}
+
+				// Not a favorite is no rating at all; "dislike" would say something else.
+				bool? rating = favorite ? true : null;
+
+				if (key != null && await App.hydrusApi.SetRatingAsync(files.Select(f => f.Hash), key, rating)) {
+					files.ForEach(f => f.Ratings[key] = rating);
+				} else {
+					ok = false;
+				}
+			}
+
+			return ok ? null : "Some favorites could not be saved — the API key may lack the \"edit file ratings\" permission.";
+		}
+
+		/*
+		============================================
 		Committing
 		============================================
 		*/
@@ -541,6 +629,7 @@ namespace Nanako.Web.Services
 			int skipped = this.SkipCount;
 			int taggedFiles = this.TaggedFileCount;
 			int untaggedFiles = this.UntaggedFileCount;
+			int favorites = this.units.Take(this.Index).Where(u => u.Decision != Decision.Delete && u.FavoriteChange == true).Sum(u => u.Files.Count);
 
 			this.IsCommitting = true;
 			this.LastError = null;
@@ -570,6 +659,12 @@ namespace Nanako.Web.Services
 
 				if (removeProblem != null) {
 					problems.Add(removeProblem);
+				}
+
+				string favoriteProblem = await this.WriteFavoritesAsync();
+
+				if (favoriteProblem != null) {
+					problems.Add(favoriteProblem);
 				}
 
 				string statusProblem = await this.RemoveStatusTagsAsync(archive);
@@ -606,6 +701,7 @@ namespace Nanako.Web.Services
 				this.LastCommitSummary = $"Committed: {archive.Count} file(s) archived · {delete.Count} moved to the Hydrus trash · {skipped} skipped"
 					+ (taggedFiles > 0 ? $" · tags written to {taggedFiles} file(s)" : "")
 					+ (untaggedFiles > 0 ? $" · tags removed from {untaggedFiles} file(s)" : "")
+					+ (favorites > 0 && favoriteProblem == null ? $" · {favorites} added to favorites" : "")
 					+ ".";
 
 				if (problems.Count > 0) {
@@ -643,7 +739,7 @@ namespace Nanako.Web.Services
 
 				this.LastCommit = null;
 				this.LastCommitSummary = $"Reverted the last commit: {record.ArchivedHashes.Count} file(s) back in the inbox, {record.DeletedHashes.Count} restored from the trash."
-					+ " Tags written by that commit were left in place.";
+					+ " Tags and favorites from that commit were left in place.";
 
 				return true;
 			} finally {
