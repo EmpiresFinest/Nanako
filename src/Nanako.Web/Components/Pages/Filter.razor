@@ -189,14 +189,21 @@
                     <button class="btn btn-sm btn-outline-secondary w-100 mb-2 flt-clear" @onclick="() => Flt.ClearTags(unit)">Clear queued changes</button>
                 }
 
-                @* Fills the space while there's nothing to suggest: what the file has already. *@
+                @* Fills the space while there's nothing to suggest: what the file has already. A tap
+                   queues a tag for removal, another takes that back; it stays where it is. *@
                 @if (f is { AllTags.Count: > 0 })
                 {
                     <div class="flt-typing-tags">
                         <span class="flt-typing-label">On this file:</span>
-                        @foreach (var have in f.AllTags.OrderBy(t => t, StringComparer.OrdinalIgnoreCase).Take(100))
+                        @foreach (var existing in f.AllTags.OrderBy(t => t, StringComparer.OrdinalIgnoreCase).Take(100))
                         {
-                            <span class="@TagColours.Css(have)">@have</span>
+                            var have = existing;
+                            bool removing = unit!.IsRemoved(have);
+                            <button type="button" class="flt-typing-tag @(removing ? "removing" : TagColours.Css(have))" @key="have"
+                                    aria-pressed="@(removing ? "true" : "false")" aria-label="@(removing ? "Keep" : "Remove") @have"
+                                    @onmousedown:preventDefault="true" @onclick="() => Flt.ToggleRemoveExisting(unit, have)">
+                                <span>@have</span><b>@(removing ? "↶" : "✕")</b>
+                            </button>
                         }
                     </div>
                 }

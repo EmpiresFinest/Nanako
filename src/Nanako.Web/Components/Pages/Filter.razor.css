@@ -301,7 +301,7 @@
         display: flex;
         flex-wrap: wrap;
         align-content: flex-start;
-        gap: 0 0.7rem;
+        gap: 0.35rem;
     }
 
     .flt-side:has(input:focus):has(.flt-suggest) .flt-tagbox {
@@ -313,6 +313,13 @@
 
     .flt-side:has(input:focus):has(.flt-suggest) .flt-chips,
     .flt-side:has(input:focus):has(.flt-suggest) .flt-typing-tags {
+        display: none;
+    }
+
+    /* A removed tag is crossed out where it stands; listing it here as well would push the
+       others out from under the finger. */
+    .flt-side:has(input:focus) .flt-pending.removing,
+    .flt-side:has(input:focus) .flt-chips:not(:has(.flt-pending:not(.removing))) {
         display: none;
     }
 
@@ -366,8 +373,43 @@
     line-height: 1.7;
 }
 
-.flt-typing-tags span { overflow-wrap: anywhere; }
-.flt-typing-label { color: var(--hn-text-dim); }
+.flt-typing-label {
+    flex: 1 0 100%;
+    color: var(--hn-text-dim);
+    font-size: 0.75rem;
+    line-height: 1.2;
+}
+
+.flt-typing-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: 100%;
+    min-height: 2.1rem;
+    padding: 0.2rem 0.6rem;
+    border: 1px solid transparent;
+    border-radius: 0.5rem;
+    background: var(--hn-panel-2);
+    font-size: 0.9rem;
+    line-height: 1.25;
+    text-align: left;
+    overflow-wrap: anywhere;
+    touch-action: manipulation;
+}
+
+.flt-typing-tag b {
+    color: var(--hn-text);
+    font-weight: 400;
+    opacity: 0.55;
+}
+
+.flt-typing-tag.removing {
+    border-color: rgba(255, 107, 107, 0.45);
+    background: rgba(255, 107, 107, 0.12);
+    color: #ffb3b3;
+}
+
+.flt-typing-tag.removing span { text-decoration: line-through; }
 
 @media (min-width: 900px) {
     .flt-side {
