@@ -128,10 +128,20 @@
                     <button class="flt-icon flt-side-toggle" title="Hide" @onclick="() => sideOpen = false">✕</button>
                 </div>
 
+                @* On a phone, typing has a layout of its own (.flt:has(… input:focus) in the css): this
+                   panel keeps one size however much it holds, and nothing in it may take the focus
+                   from the box, since that would close the keyboard and move everything. Hence
+                   the mousedown:preventDefault on the buttons; js/nanako.js covers the rest. *@
                 <div class="flt-tagbox">
-                    <input class="form-control form-control-sm" placeholder="add a tag…" aria-label="Add a tag"
-                           autocomplete="off" spellcheck="false" @ref="tagInputRef" value="@tagText"
-                           @oninput="OnTagInput" @onkeydown="TagKeyDown" @onkeydown:stopPropagation="true" disabled="@(unit is null)" />
+                    <div class="flt-tagrow">
+                        <input class="form-control form-control-sm" placeholder="add a tag…" aria-label="Add a tag"
+                               autocomplete="off" autocapitalize="off" spellcheck="false" @ref="tagInputRef" value="@tagText"
+                               @oninput="OnTagInput" @onkeydown="TagKeyDown" @onkeydown:stopPropagation="true" disabled="@(unit is null)" />
+                        <button type="button" class="flt-type-btn archive" title="Archive and go to the next one" aria-label="Archive and go to the next one"
+                                aria-disabled="@(CanArchiveWhileTyping ? "false" : "true")"
+                                @onmousedown:preventDefault="true" @onclick="ArchiveWhileTypingAsync">✓</button>
+                        <button type="button" class="flt-type-btn" @onmousedown:preventDefault="true" @onclick="DoneTyping">Done</button>
+                    </div>
                     @if (suggestions.Count > 0)
                     {
                         <div class="flt-suggest">
@@ -139,7 +149,8 @@
                             {
                                 var suggestion = suggestions[i];
                                 var index = i;
-                                <button class="flt-suggest-item @(index == suggestIndex ? "active" : "")" @onclick="() => AddTag(suggestion.Key)">
+                                <button type="button" class="flt-suggest-item @(index == suggestIndex ? "active" : "")"
+                                        @onmousedown:preventDefault="true" @onclick="() => AddTag(suggestion.Key)">
                                     <span class="flt-suggest-tag @TagColours.Css(suggestion.Key)">@suggestion.Key</span>
                                     <span class="text-secondary">@suggestion.Value</span>
                                 </button>
@@ -163,7 +174,7 @@
                             var tag = pending;
                             <span class="flt-pending @ChipClass(tag)" title="@ChipTitle(tag)">
                                 @tag.Tag
-                                <button title="Remove" @onclick="() => Flt.RemoveTag(unit, tag.Tag)">✕</button>
+                                <button title="Remove" @onmousedown:preventDefault="true" @onclick="() => Flt.RemoveTag(unit, tag.Tag)">✕</button>
                             </span>
                         }
                         @foreach (var removed in unit.RemovedTags.ToList())
@@ -171,11 +182,23 @@
                             var tag = removed;
                             <span class="flt-pending removing" title="Will be removed from this card on Commit">
                                 <s>@tag</s>
-                                <button title="Keep this tag" @onclick="() => Flt.ToggleRemoveExisting(unit, tag)">↶</button>
+                                <button title="Keep this tag" @onmousedown:preventDefault="true" @onclick="() => Flt.ToggleRemoveExisting(unit, tag)">↶</button>
                             </span>
                         }
                     </div>
-                    <button class="btn btn-sm btn-outline-secondary w-100 mb-2" @onclick="() => Flt.ClearTags(unit)">Clear queued changes</button>
+                    <button class="btn btn-sm btn-outline-secondary w-100 mb-2 flt-clear" @onclick="() => Flt.ClearTags(unit)">Clear queued changes</button>
+                }
+
+                @* Fills the space while there's nothing to suggest: what the file has already. *@
+                @if (f is { AllTags.Count: > 0 })
+                {
+                    <div class="flt-typing-tags">
+                        <span class="flt-typing-label">On this file:</span>
+                        @foreach (var have in f.AllTags.OrderBy(t => t, StringComparer.OrdinalIgnoreCase).Take(100))
+                        {
+                            <span class="@TagColours.Css(have)">@have</span>
+                        }
+                    </div>
                 }
 
                 @* Scanners, options and file details: always shown beside the image on a wide
@@ -685,13 +708,13 @@ else
         {
             tagNeedsFocus = false;
 
-            try { await tagInputRef.FocusAsync(); } catch { }
+            try { await tagInputRef.FocusAsync(preventScroll: true); } catch { }
         }
         else if (needsFocus)
         {
             needsFocus = false;
 
-            try { await rootRef.FocusAsync(); } catch { }
+            try { await rootRef.FocusAsync(preventScroll: true); } catch { }
         }
 
         // Scan each new card once when auto-scan is on.
@@ -870,6 +893,22 @@ else
         tagNeedsFocus = sideOpen;
     }
 
+    // Not with text still in the box: that would lose a half-typed tag, or carry it over to
+    // the next image. (aria-disabled, as a tap on a disabled button would close the keyboard.)
+    private bool CanArchiveWhileTyping => CanDecide && string.IsNullOrWhiteSpace(tagText);
+
+    private Task ArchiveWhileTypingAsync() =>
+        CanArchiveWhileTyping ? DecideAsync(Decision.Archive) : Task.CompletedTask;
+
+    // Closing the panel and the keyboard together makes it one change on screen, not two.
+    private void DoneTyping()
+    {
+        tagText = "";
+        ResetSuggestions();
+        sideOpen = false;
+        needsFocus = true;
+    }
+
     private async Task OnTagInput(ChangeEventArgs e)
     {
         tagText = (string?)e.Value ?? "";
@@ -962,7 +1001,7 @@ else
         Flt.AddTag(Flt.Current, tag);
         tagText = "";
         ResetSuggestions();
-        tagNeedsFocus = true;
+        // The focus stays wherever it is: adding a tag must not bring a closed keyboard back.
     }
 
     private void ResetSuggestions()

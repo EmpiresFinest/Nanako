@@ -352,3 +352,43 @@ window.nanakoTagInput = {
         navigator.serviceWorker.register("/sw.js").catch(() => { });
     }
 })();
+
+// ---------------------------------------------------------------------------
+// The filter's phone layout for typing lasts as long as its tag box has the focus
+// (Filter.razor.css). Android's own "hide keyboard" button leaves the focus where it is, so
+// when the screen grows back by a keyboard's height, the keyboard went away: let go of it.
+// ---------------------------------------------------------------------------
+(function () {
+    const isTagBox = el => !!el?.matches?.(".flt-tagbox input");
+    let lowest = Infinity, width = 0;
+
+    document.addEventListener("focusin", e => {
+        if (isTagBox(e.target)) {
+            lowest = window.innerHeight;
+            width = window.innerWidth;
+        }
+    });
+
+    // Measured from the lowest point since the focus came, as a keyboard may slide away in
+    // several steps. A change of width is the phone being turned, not the keyboard.
+    window.addEventListener("resize", () => {
+        if (window.innerWidth !== width) {
+            lowest = window.innerHeight;
+            width = window.innerWidth;
+        }
+
+        lowest = Math.min(lowest, window.innerHeight);
+
+        if (window.innerHeight - lowest > 120 && width < 900 && isTagBox(document.activeElement)) {
+            document.activeElement.blur();
+        }
+    });
+
+    // A tap anywhere else in the panel, on a tag or an empty spot, keeps the keyboard too.
+    document.addEventListener("mousedown", e => {
+        if (window.innerWidth < 900 && isTagBox(document.activeElement)
+            && e.target.closest?.(".flt-side") && !e.target.closest("input, textarea, select")) {
+            e.preventDefault();
+        }
+    });
+})();
