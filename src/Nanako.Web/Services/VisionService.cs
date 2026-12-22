@@ -184,11 +184,7 @@ namespace Nanako.Web.Services
 			this.Notify();
 
 			try {
-				string[] tags = (tagsText ?? "")
-					.Split(new[] { ',', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-					.Select(t => t.Trim())
-					.Where(t => t.Length > 0)
-					.ToArray();
+				string[] tags = SearchQuery.Split(tagsText).ToArray();
 
 				string tagServiceKey = (Options.Default.VisionSearchTagServiceKey ?? "").Trim();
 				string fileServiceKey = (Options.Default.VisionFileServiceKey ?? "").Trim();

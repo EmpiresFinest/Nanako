@@ -6,16 +6,19 @@
 
 <PageTitle>Nanako · AI Vision</PageTitle>
 
-<h1 class="mb-1">AI Vision <HelpLink Page="ai-vision" /></h1>
-<p class="text-secondary small mb-3">
+<h1 class="mb-1 vis-title">AI Vision <HelpLink Page="ai-vision" /></h1>
+<p class="text-secondary small mb-3 vis-intro">
     Send images from Hydrus to a local LLM (LM Studio, Ollama, or any OpenAI-compatible server)
     for freeform analysis. Standalone — nothing here touches the search or monitor workflow,
     and tags are only written when you press <strong>Send tags</strong>.
 </p>
 
 @* ---------- Endpoint ---------- *@
-<div class="card mb-3">
-    <div class="card-header">LLM endpoint</div>
+<div class="card mb-3 vis-fold @(endpointOpen ?? !IsConfigured ? "open" : "")">
+    <div class="card-header vis-fold-head" @onclick="() => endpointOpen = !(endpointOpen ?? !IsConfigured)">
+        <span>LLM endpoint</span>
+        <span class="vis-fold-now">@Opt.Default.VisionModel</span>
+    </div>
     <div class="card-body">
         <div class="row g-3">
             <div class="col-lg-5">
@@ -137,9 +140,9 @@
 </div>
 
 @* ---------- Prompt ---------- *@
-<div class="card mb-3">
+<div class="card mb-3 vis-fold @(promptOpen ? "open" : "")">
     <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
-        <span>Prompt</span>
+        <span class="vis-fold-head" @onclick="() => promptOpen = !promptOpen">Prompt</span>
         <span class="d-flex align-items-center gap-1">
             <select class="form-select form-select-sm" style="width:auto; max-width:16rem;" title="Load a saved prompt template"
                     value="@selectedTemplate" @onchange="ApplyTemplate">
@@ -149,21 +152,21 @@
                     <option value="@t.Name">@t.Name</option>
                 }
             </select>
-            <button class="btn btn-sm btn-outline-secondary" @onclick="UpdateSelectedTemplate" disabled="@(SelectedTemplateObj is null)"
+            <button class="btn btn-sm btn-outline-secondary vis-when-open" @onclick="UpdateSelectedTemplate" disabled="@(SelectedTemplateObj is null)"
                     title="Overwrite the selected template with the prompt below">Save</button>
-            <button class="btn btn-sm btn-outline-danger" @onclick="DeleteSelectedTemplate" disabled="@(SelectedTemplateObj is null)"
+            <button class="btn btn-sm btn-outline-danger vis-when-open" @onclick="DeleteSelectedTemplate" disabled="@(SelectedTemplateObj is null)"
                     title="Delete the selected template">Delete</button>
         </span>
     </div>
     <div class="card-body">
         <textarea class="form-control form-control-sm font-monospace" rows="10"
                   value="@Opt.Default.VisionPrompt" @onchange="@(e => SaveString(v => Opt.Default.VisionPrompt = v, e))"></textarea>
-        <div class="d-flex align-items-center gap-2 mt-2">
-            <input class="form-control form-control-sm" style="max-width:16rem;" placeholder="new template name"
+        <div class="d-flex align-items-center flex-wrap flex-md-nowrap gap-2 mt-2">
+            <input class="form-control form-control-sm" style="flex:0 1 16rem; width:auto; min-width:0;" placeholder="new template name"
                    @bind="newTemplateName" @bind:event="oninput" />
             <button class="btn btn-sm btn-outline-secondary flex-shrink-0" @onclick="SaveAsTemplate"
                     disabled="@(string.IsNullOrWhiteSpace(newTemplateName))">Save as template</button>
-            <div class="form-text mt-0 ms-2">
+            <div class="form-text mt-0">
                 End the prompt with a request for a <code>TAGS:</code> line — Nanako parses it into editable tag suggestions you can send to Hydrus.
             </div>
         </div>
@@ -176,18 +179,18 @@
 </div>
 
 @* ---------- Files ---------- *@
-<div class="card">
+<div class="card vis-files">
     <div class="card-header">Files from Hydrus</div>
     <div class="card-body">
         <div class="row g-2 align-items-end">
-            <div class="col-lg-4">
+            <div class="col-12 col-lg-4">
                 <label class="form-label small fw-bold" for="vis-query">Tag query (comma-separated, empty = everything)</label>
                 <input id="vis-query" class="form-control form-control-sm" placeholder="e.g. reaction, system:filetype is image"
                        value="@Opt.Default.VisionQueryTags" @onchange="@(e => SaveString(v => Opt.Default.VisionQueryTags = v, e))" />
             </div>
-            <div class="col-auto">
+            <div class="col-6 col-md-auto">
                 <label class="form-label small fw-bold" for="vis-fileservice">File service</label>
-                <select id="vis-fileservice" class="form-select form-select-sm" style="max-width:11rem;"
+                <select id="vis-fileservice" class="form-select form-select-sm"
                         value="@Opt.Default.VisionFileServiceKey" @onchange="@(e => SaveString(v => Opt.Default.VisionFileServiceKey = v, e))">
                     <option value="">— default —</option>
                     @foreach (var svc in fileServices)
@@ -196,9 +199,9 @@
                     }
                 </select>
             </div>
-            <div class="col-auto">
+            <div class="col-6 col-md-auto">
                 <label class="form-label small fw-bold" for="vis-searchtagservice">Tag service</label>
-                <select id="vis-searchtagservice" class="form-select form-select-sm" style="max-width:11rem;"
+                <select id="vis-searchtagservice" class="form-select form-select-sm"
                         value="@Opt.Default.VisionSearchTagServiceKey" @onchange="@(e => SaveString(v => Opt.Default.VisionSearchTagServiceKey = v, e))">
                     <option value="">— all known tags —</option>
                     @foreach (var svc in searchTagServices)
@@ -207,12 +210,12 @@
                     }
                 </select>
             </div>
-            <div class="col-auto">
+            <div class="col-6 col-md-auto">
                 <label class="form-label small fw-bold" for="vis-limit">Limit</label>
-                <input id="vis-limit" type="number" min="1" max="200" class="form-control form-control-sm" style="width:5.5rem;"
+                <input id="vis-limit" type="number" min="1" max="200" class="form-control form-control-sm vis-limit"
                        value="@Opt.Default.VisionQueryLimit" @onchange="@(e => SaveInt(v => Opt.Default.VisionQueryLimit = v, e, 20))" />
             </div>
-            <div class="col-auto">
+            <div class="col-6 col-md-auto">
                 <div class="form-check">
                     <input class="form-check-input" type="checkbox" id="vis-inbox"
                            checked="@Opt.Default.VisionQueryInbox" @onchange="@(e => SaveBool(v => Opt.Default.VisionQueryInbox = v, e))" />
@@ -224,28 +227,10 @@
                     <label class="form-check-label small" for="vis-archive">Archive only</label>
                 </div>
             </div>
-            <div class="col-auto">
-                <button class="btn btn-sm btn-primary" @onclick="LoadFiles" disabled="@(Vis.IsLoadingFiles || Vis.IsBatchRunning)">
+            <div class="col-12 col-md-auto">
+                <button class="btn btn-sm btn-primary vis-load" @onclick="LoadFiles" disabled="@(Vis.IsLoadingFiles || Vis.IsBatchRunning)">
                     @(Vis.IsLoadingFiles ? "Loading…" : "Load files")
                 </button>
-            </div>
-            <div class="col-auto ms-auto">
-                @if (Vis.IsBatchRunning)
-                {
-                    <button class="btn btn-sm btn-danger" @onclick="() => Vis.StopBatch()">Stop</button>
-                }
-                else if (Vis.Items.Count > 0)
-                {
-                    <button class="btn btn-sm btn-success me-1" @onclick="AnalyzeAll" disabled="@Vis.IsSendingAll">Analyze all</button>
-                    @if (Vis.Items.Any(i => !i.TagsSent && !string.IsNullOrWhiteSpace(i.TagsText)))
-                    {
-                        <button class="btn btn-sm btn-outline-success me-1" @onclick="SendAllTags" disabled="@Vis.IsSendingAll"
-                                title="Send every file's unsent tag suggestions to Hydrus">
-                            @(Vis.IsSendingAll ? "Sending…" : $"Send all tags ({Vis.Items.Count(i => !i.TagsSent && !string.IsNullOrWhiteSpace(i.TagsText))})")
-                        </button>
-                    }
-                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => Vis.ClearFiles()" disabled="@Vis.IsSendingAll">Clear</button>
-                }
             </div>
         </div>
 
@@ -260,71 +245,91 @@
         }
         else if (Vis.Items.Count > 0)
         {
-            <div class="small text-secondary mt-3 mb-2">
-                @Vis.Items.Count file(s) · @Vis.Items.Count(i => i.HasResponse) analyzed
+            var unsent = Vis.Items.Count(i => !i.TagsSent && !string.IsNullOrWhiteSpace(i.TagsText));
+
+            <div class="vis-bar">
+                <span class="small text-secondary">@Vis.Items.Count file(s) · @Vis.Items.Count(i => i.HasResponse) analyzed</span>
+                <span class="vis-bar-buttons">
+                    @if (Vis.IsBatchRunning)
+                    {
+                        <button class="btn btn-sm btn-danger" @onclick="() => Vis.StopBatch()">Stop</button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-sm btn-success" @onclick="AnalyzeAll" disabled="@Vis.IsSendingAll">Analyze all</button>
+                        @if (unsent > 0)
+                        {
+                            <button class="btn btn-sm btn-outline-success" @onclick="SendAllTags" disabled="@Vis.IsSendingAll"
+                                    title="Send every file's unsent tag suggestions to Hydrus">
+                                @(Vis.IsSendingAll ? "Sending…" : $"Send all ({unsent})")
+                            </button>
+                        }
+                        <button class="btn btn-sm btn-outline-secondary vis-clear" @onclick="() => Vis.ClearFiles()" disabled="@Vis.IsSendingAll">Clear</button>
+                    }
+                </span>
             </div>
 
-            <div class="list-group">
+            <div class="list-group vis-list">
                 @foreach (var item in Vis.Items)
                 {
-                    <div class="list-group-item">
-                        <div class="d-flex gap-3">
-                            <a href="@($"img/vision/full/{item.FileId}")" target="_blank" class="flex-shrink-0" title="Open the image as sent to the AI (downscaled full file; thumbnail frame for videos)">
-                                <img src="@($"img/vision/{item.FileId}")" alt="file @item.FileId" loading="lazy"
-                                     style="width:110px;height:110px;object-fit:contain;background:rgba(0,0,0,0.25);border-radius:0.35rem;" />
-                            </a>
-                            <div class="flex-grow-1" style="min-width:0;">
-                                <div class="d-flex align-items-center gap-2 mb-1">
-                                    <span class="text-secondary small">file @item.FileId</span>
-                                    @if (item.IsVideo)
-                                    {
-                                        <span class="badge bg-dark">video · thumbnail frame</span>
-                                    }
-                                    @if (item.IsAnalyzing)
-                                    {
-                                        <span class="badge bg-info text-dark">analyzing…</span>
-                                    }
-                                    else if (item.Error != null)
-                                    {
-                                        <span class="badge bg-danger">error</span>
-                                    }
-                                    else if (item.HasResponse)
-                                    {
-                                        <span class="badge bg-success">done@(item.Elapsed is { } t ? $" · {t.TotalSeconds:0.#}s" : "")</span>
-                                        @if (item.Truncated)
-                                        {
-                                            <span class="badge bg-warning text-dark"
-                                                  title="The response hit the Max tokens limit (finish_reason 'length') — usually cutting off the TAGS: line. Reasoning models spend hidden thinking tokens from the same budget: raise Max tokens or lower Reasoning effort.">cut off at max tokens</span>
-                                        }
-                                    }
-                                    <button class="btn btn-sm btn-outline-primary ms-auto py-0" @onclick="() => Analyze(item)"
-                                            disabled="@(item.IsAnalyzing || Vis.IsBatchRunning)">
-                                        @(item.HasResponse || item.Error != null ? "Re-analyze" : "Analyze")
-                                    </button>
-                                </div>
+                    <div class="list-group-item vis-item">
+                        <a href="@($"img/vision/full/{item.FileId}")" target="_blank" class="vis-thumb" title="Open the image as sent to the AI (downscaled full file; thumbnail frame for videos)">
+                            <img src="@($"img/vision/{item.FileId}")" alt="file @item.FileId" loading="lazy" />
+                        </a>
 
-                                @if (item.Error != null)
+                        <div class="vis-head">
+                            <span class="text-secondary small text-nowrap">file @item.FileId</span>
+                            @if (item.IsVideo)
+                            {
+                                <span class="badge bg-dark">video · thumbnail frame</span>
+                            }
+                            @if (item.IsAnalyzing)
+                            {
+                                <span class="badge bg-info text-dark">analyzing…</span>
+                            }
+                            else if (item.Error != null)
+                            {
+                                <span class="badge bg-danger">error</span>
+                            }
+                            else if (item.HasResponse)
+                            {
+                                <span class="badge bg-success">done@(item.Elapsed is { } t ? $" · {t.TotalSeconds:0.#}s" : "")</span>
+                                @if (item.Truncated)
                                 {
-                                    <div class="small text-danger">@item.Error</div>
+                                    <span class="badge bg-warning text-dark"
+                                          title="The response hit the Max tokens limit (finish_reason 'length') — usually cutting off the TAGS: line. Reasoning models spend hidden thinking tokens from the same budget: raise Max tokens or lower Reasoning effort.">cut off at max tokens</span>
                                 }
+                            }
+                        </div>
 
-                                @if (!string.IsNullOrEmpty(item.Response))
-                                {
-                                    <div class="small mb-2" style="white-space:pre-line;">@item.Response</div>
-                                }
+                        <div class="vis-text small">
+                            @if (item.Error != null)
+                            {
+                                <div class="text-danger">@item.Error</div>
+                            }
+                            @item.Response
+                        </div>
 
-                                @if (item.HasResponse)
-                                {
-                                    <div class="d-flex gap-2 align-items-center">
-                                        <TagListInput Value="@item.TagsText" Placeholder="no TAGS: line found — type tags to send, comma-separated"
-                                                      ValueChanged="@(v => { item.TagsText = v; item.TagsSent = false; })" />
-                                        <button class="btn btn-sm @(item.TagsSent ? "btn-success" : "btn-outline-success") flex-shrink-0"
-                                                @onclick="() => SendTags(item)" disabled="@(item.TagsSent || Vis.IsSendingAll || string.IsNullOrWhiteSpace(item.TagsText))">
-                                            @(item.TagsSent ? "Sent ✓" : "Send tags")
-                                        </button>
-                                    </div>
-                                }
+                        @if (item.HasResponse)
+                        {
+                            <div class="vis-tags">
+                                <TagListInput Rows="2" InputClass="form-control form-control-sm" Value="@item.TagsText" Placeholder="no TAGS: line found — type tags to send, comma-separated"
+                                              ValueChanged="@(v => { item.TagsText = v; item.TagsSent = false; })" />
                             </div>
+                        }
+
+                        <div class="vis-actions">
+                            <button class="btn btn-sm btn-outline-primary vis-again" @onclick="() => Analyze(item)"
+                                    disabled="@(item.IsAnalyzing || Vis.IsBatchRunning)">
+                                @(item.HasResponse || item.Error != null ? "Re-analyze" : "Analyze")
+                            </button>
+                            @if (item.HasResponse)
+                            {
+                                <button class="btn btn-sm @(item.TagsSent ? "btn-success" : "btn-outline-success") vis-send"
+                                        @onclick="() => SendTags(item)" disabled="@(item.TagsSent || Vis.IsSendingAll || string.IsNullOrWhiteSpace(item.TagsText))">
+                                    @(item.TagsSent ? "Sent ✓" : "Send tags")
+                                </button>
+                            }
                         </div>
                     </div>
                 }
@@ -343,6 +348,13 @@
     private string? connectionStatus;
     private string selectedTemplate = "";
     private string newTemplateName = "";
+
+    // On a phone the setup folds away once there is one; a wide screen always shows it.
+    private bool? endpointOpen;
+    private bool promptOpen;
+
+    private static bool IsConfigured =>
+        !string.IsNullOrWhiteSpace(Opt.Default.VisionEndpoint) && !string.IsNullOrWhiteSpace(Opt.Default.VisionModel);
 
     protected override async Task OnInitializedAsync()
     {

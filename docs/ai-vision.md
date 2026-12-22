@@ -55,7 +55,8 @@ Videos are analyzed from Hydrus's thumbnail frame. Click a file's image to open 
 ## Analyzing and sending
 
 - **Analyze** (or **Re-analyze**) runs one file. **Analyze all** runs every file without an answer, one at a time; **Stop** ends the batch.
-- Edit the suggested tags in the box under each answer, then press **Send tags** — or **Send all tags** for every file with unsent suggestions.
+- Edit the suggested tags in the box under each answer, then press **Send tags** — or **Send all** for every file with unsent suggestions.
+- On a phone the endpoint and prompt sections are folded away once a model is set up; tap a title to open it. **Analyze all** and **Send all** stay at the top while you scroll through the results.
 - The box autocompletes from your Hydrus tags: start typing (or edit) any tag in the list and matching tags appear with how many files carry them, across all your tag services. <kbd>↓</kbd> / <kbd>↑</kbd> pick one and <kbd>Enter</kbd>, <kbd>Tab</kbd> or a click puts it in place of what you typed; <kbd>Esc</kbd> closes the list. If the exact tag isn't in the list, nothing in your library has it yet — a quick way to catch a tag the model made up.
 
 | Option | Default | |

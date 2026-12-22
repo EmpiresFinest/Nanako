@@ -1,0 +1,169 @@
+/* ---- Results ---- */
+.vis-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin: 1rem 0 0.5rem;
+}
+
+.vis-bar-buttons {
+    display: flex;
+    gap: 0.4rem;
+}
+
+.vis-item {
+    display: grid;
+    grid-template-columns: 110px minmax(0, 1fr) auto;
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas:
+        "thumb head again"
+        "thumb text text"
+        "thumb tags send";
+    column-gap: 1rem;
+    row-gap: 0.3rem;
+}
+
+.vis-thumb { grid-area: thumb; }
+
+.vis-thumb img {
+    width: 110px;
+    height: 110px;
+    object-fit: contain;
+    border-radius: 0.35rem;
+    background: rgba(0, 0, 0, 0.25);
+}
+
+.vis-head {
+    grid-area: head;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.vis-text {
+    grid-area: text;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.vis-tags { grid-area: tags; }
+
+/* As tall as the tags need, so they can all be read. */
+.vis-tags ::deep textarea {
+    field-sizing: content;
+    min-height: 0;
+    max-height: 12rem;
+    resize: none;
+}
+
+/* On a wide screen the two buttons take their own places in the grid. */
+.vis-actions { display: contents; }
+.vis-again { grid-area: again; align-self: start; padding-top: 0; padding-bottom: 0; }
+.vis-send { grid-area: send; align-self: start; }
+
+.vis-limit { width: 5.5rem; }
+.vis-fold-now { display: none; }
+
+/* ---- Phone ---- */
+@media (max-width: 767.98px) {
+    .vis-intro,
+    .vis-fold:not(.open) .vis-when-open { display: none; }
+
+    .vis-title { margin-bottom: 0.7rem !important; }
+
+    /* Setup folds down to its title, with the current model beside it. */
+    .vis-fold > .card-body { display: none; }
+    .vis-fold.open > .card-body { display: block; }
+
+    .vis-fold-head { cursor: pointer; }
+    .vis-fold-head::before { content: "▸ "; color: var(--hn-text-dim); }
+    .vis-fold.open .vis-fold-head::before { content: "▾ "; }
+
+    .card-header.vis-fold-head {
+        display: flex;
+        align-items: center;
+        gap: 0.35rem;
+    }
+
+    .vis-fold-now {
+        display: block;
+        min-width: 0;
+        margin-left: auto;
+        overflow: hidden;
+        color: var(--hn-text-dim);
+        font-size: 0.8rem;
+        font-weight: 400;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .vis-limit,
+    .vis-load { width: 100%; }
+
+    .vis-load { padding: 0.5rem; }
+
+    /* The files card runs edge to edge. */
+    .vis-files {
+        margin: 0 -1.5rem;
+        border-width: 1px 0 0;
+        border-radius: 0;
+    }
+
+    /* The batch buttons stay in reach over a long list. */
+    .vis-bar {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        margin: 1rem -1rem 0;
+        padding: calc(0.5rem + env(safe-area-inset-top)) 1rem 0.5rem;
+        border-bottom: 1px solid var(--hn-border);
+        background: var(--hn-panel);
+    }
+
+    .vis-bar-buttons { width: 100%; }
+
+    .vis-bar-buttons .btn {
+        flex: 1 1 0;
+        padding: 0.45rem 0.3rem;
+        white-space: nowrap;
+    }
+
+    .vis-bar-buttons .vis-clear { flex: 0 0 auto; padding-left: 0.8rem; padding-right: 0.8rem; }
+
+    .vis-list { margin: 0 -1rem; border-radius: 0; }
+
+    /* The answer starts beside the image and carries on below it. */
+    .vis-item {
+        display: block;
+        padding: 0.9rem 1rem;
+        border-left: none;
+        border-right: none;
+    }
+
+    .vis-thumb {
+        float: left;
+        margin: 0 0.8rem 0.4rem 0;
+    }
+
+    .vis-head { gap: 0.35rem 0.5rem; margin-bottom: 0.35rem; }
+    .vis-text { font-size: 0.92rem; }
+
+    .vis-tags {
+        clear: both;
+        padding-top: 0.5rem;
+    }
+
+    .vis-tags ::deep textarea { font-size: 0.95rem; padding: 0.45rem 0.6rem; }
+
+    .vis-actions {
+        clear: both;
+        display: flex;
+        gap: 0.5rem;
+        padding-top: 0.5rem;
+    }
+
+    .vis-actions .btn { flex: 1 1 0; padding: 0.45rem; }
+}
